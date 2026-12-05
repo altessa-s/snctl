@@ -6,8 +6,12 @@ package outdir_test
 
 import (
 	"errors"
+	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +77,44 @@ func TestRecord(t *testing.T) {
 	}
 	if !outdir.SameTime(stamp.Add(400*time.Millisecond), stamp) || outdir.SameTime(stamp.Add(time.Second), stamp) {
 		t.Fatal("time comparison")
+	}
+}
+
+func TestPathsAvoidOccupiedNames(t *testing.T) {
+	entries := []port.Entry{
+		{ID: "1", Name: "file", Path: "file"},
+		{ID: "2", Name: ".SNCTL-MGET.json", Path: ".SNCTL-MGET.json"},
+		{ID: "3", Name: outdir.RenderRecord, Path: outdir.RenderRecord},
+	}
+	got := outdir.Paths(entries, "", []string{"file", "FILE (1)", "file (1)-2"}, func(s string) string { return s })
+	want := []string{"file (1)-3", ".SNCTL-MGET (2).json", ".snctl-render (3).json"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("paths = %q, want %q", got, want)
+	}
+}
+
+func BenchmarkFolderOutputPaths(b *testing.B) {
+	entries := make([]port.Entry, 512)
+	for i := range entries {
+		name := fmt.Sprintf("folder/%04d.note", len(entries)-i)
+		entries[i] = port.Entry{Path: name, Name: path.Base(name), ID: strconv.Itoa(i)}
+	}
+	for b.Loop() {
+		got := outdir.Paths(entries, "", nil, func(name string) string { return name })
+		if got[0] != entries[0].Path || got[len(got)-1] != entries[len(entries)-1].Path {
+			b.Fatal("output order changed")
+		}
+	}
+}
+
+func TestPathsReserveImplicitParentDirectories(t *testing.T) {
+	entries := []port.Entry{
+		{ID: "1", Name: "Album.note", Path: "Album.note"},
+		{ID: "2", Name: "Sheet.note", Path: "Album.pdf/Volume/Sheet.note"},
+	}
+	got := outdir.Paths(entries, "", nil, func(name string) string { return strings.TrimSuffix(name, ".note") + ".pdf" })
+	want := []string{"Album (1).pdf", "Album.pdf/Volume/Sheet.pdf"}
+	if !slices.Equal(got, want) {
+		t.Errorf("paths = %q, want %q", got, want)
 	}
 }

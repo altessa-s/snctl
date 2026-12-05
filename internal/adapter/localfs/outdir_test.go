@@ -192,3 +192,22 @@ func TestSyncLockState(t *testing.T) {
 		t.Fatal("invalid parent accepted")
 	}
 }
+
+func TestOutputRootPreservesCauses(t *testing.T) {
+	dir := t.TempDir()
+	root, err := (localfs.Files{}).OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	write := func(io.Writer) error { return context.Canceled }
+	if err := root.Produce(t.Context(), "output", write); !errors.Is(err, context.Canceled) {
+		t.Errorf("writer cancellation lost: %v", err)
+	}
+	if err := root.Produce(t.Context(), "missing/output", write); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing parent error lost: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}

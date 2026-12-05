@@ -6,6 +6,7 @@ package notebooks
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -14,24 +15,21 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
-func pageNumbers(n port.Notebook, highlights bool) []int {
-	numbers := make([]int, 0, len(n.Pages))
+func pageNumbers(n port.Notebook, highlights bool) map[int]bool {
+	numbers := make(map[int]bool, len(n.Pages))
 	for _, p := range n.Pages {
-		numbers = append(numbers, p.Number)
+		numbers[p.Number] = true
 	}
 	if highlights {
 		for _, h := range n.Highlights {
-			if !slices.Contains(numbers, h.Page) {
-				numbers = append(numbers, h.Page)
-			}
+			numbers[h.Page] = true
 		}
 	}
 	return numbers
 }
 
-func missingPage(n port.Notebook, want int, highlights bool) error {
-	numbers := pageNumbers(n, highlights)
-	slices.Sort(numbers)
+func missingPage(available map[int]bool, want int) error {
+	numbers := slices.Sorted(maps.Keys(available))
 	var ranges []string
 	for i := 0; i < len(numbers); i++ {
 		first := numbers[i]

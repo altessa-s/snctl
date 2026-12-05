@@ -48,10 +48,7 @@ func (s Service) Restore(ctx context.Context, dir, to string, o port.UploadOptio
 		if err != nil {
 			return port.TransferReport{}, err
 		}
-		if err = verify(ctx, root, e); err != nil {
-			return port.TransferReport{}, err
-		}
-		in, err := root.Open(e.Stored)
+		in, err := openStored(root, e)
 		if err != nil {
 			return port.TransferReport{}, err
 		}
@@ -85,8 +82,8 @@ func restorePath(scope, recorded, to string) (string, error) {
 	return path.Join("/", to, relative), nil
 }
 
-// verifiedReader checks the same stream staging consumes, closing the gap between
-// initial local validation and a later read if another process edits the file.
+// verifiedReader checks the bytes as staging consumes them. The size check
+// before opening cannot detect another process changing a file in place.
 type verifiedReader struct {
 	contextReader
 	entry  port.BackupEntry
@@ -99,7 +96,7 @@ func (r *verifiedReader) Read(b []byte) (int, error) {
 	_, _ = r.digest.Write(b[:n])
 	r.count += int64(n)
 	if errors.Is(err, io.EOF) && (r.count != r.entry.Size || hex.EncodeToString(r.digest.Sum(nil)) != r.entry.MD5) {
-		return n, fmt.Errorf("%s: backup changed during staging", r.entry.Path)
+		return n, errors.New("backup size or MD5 mismatch")
 	}
 	return n, err
 }

@@ -6,6 +6,8 @@ package files_test
 
 import (
 	"errors"
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/altessa-s/snctl/internal/app/files"
@@ -121,6 +123,61 @@ func TestRenameDistinctEquivalentParents(t *testing.T) {
 		}
 		if !errors.Is(err, port.ErrArgument) || d.Count("move") != 0 {
 			t.Fatal(withMarks, err, d.Calls)
+		}
+	}
+}
+
+func TestUsageRejectsInvalidTotals(t *testing.T) {
+	for _, tc := range []struct {
+		entry port.Entry
+		label string
+	}{
+		{port.Entry{Path: "Note/a", Name: "a", ID: "1"}, "Note/a"},
+		{port.Entry{Name: "a", ID: "2"}, "a"},
+		{port.Entry{ID: "3"}, "3"},
+	} {
+		recycled := tc.entry.Path == ""
+		for _, n := range []int64{-1, math.MaxInt64} {
+			first := port.Entry{Path: "Note/first", Name: "first", ID: "0", Size: new(int64(1))}
+			e := tc.entry
+			e.Size = &n
+			f := &porttest.Cloud{}
+			if recycled {
+				first.Path = ""
+				f.Recycled = []port.Entry{first, e}
+			} else {
+				f.Entries = []port.Entry{first, e}
+			}
+
+			_, err := (files.Service{Cloud: f, Account: f}).Usage(t.Context(), "/", 0, recycled)
+			if want := tc.label + ": size exceeds supported usage range"; err == nil || err.Error() != want {
+				t.Errorf("size %d: got %v, want %q", n, err, want)
+			}
+		}
+	}
+}
+
+func TestUsageDepthWithEquivalentSpelling(t *testing.T) {
+	f := &porttest.Cloud{Entries: []port.Entry{
+		{Path: "Cafe\u0301/sub", Folder: true}, {Path: "Cafe\u0301/sub/file", Size: new(int64(3))},
+	}}
+	r, err := (files.Service{Cloud: f, Account: f}).Usage(t.Context(), "Café", 1, false)
+	if err != nil || len(r.Folders) != 2 || r.Folders[0].Bytes != 3 || r.Folders[1].Bytes != 3 {
+		t.Fatalf("direct child missing from usage: %+v, %v", r, err)
+	}
+}
+
+func BenchmarkFolderUsage(b *testing.B) {
+	f := &porttest.Cloud{}
+	for i := range 512 {
+		folder := "Note/" + strconv.Itoa(i)
+		f.Entries = append(f.Entries, port.Entry{Path: folder, Folder: true}, port.Entry{Path: folder + "/file", Size: new(int64(1))})
+	}
+	s := files.Service{Cloud: f, Account: f}
+	for b.Loop() {
+		r, err := s.Usage(b.Context(), "/", 0, false)
+		if err != nil || r.Folders[0].Files != 512 {
+			b.Fatal(r, err)
 		}
 	}
 }

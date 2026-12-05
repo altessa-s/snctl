@@ -5,13 +5,46 @@
 package localfs
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
+
+func TestWriteOutputHidesTemporaryPath(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), ".snctl-output-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Closing the file makes write, sync and close fail on every platform.
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	inputErr := &os.PathError{Op: "read", Path: "source.note", Err: context.Canceled}
+	err = writeOutput(f, func(w io.Writer) error {
+		_, writeErr := w.Write([]byte("data"))
+		_, textErr := io.WriteString(w, "text")
+		_, copyErr := io.Copy(w, io.LimitReader(strings.NewReader("page"), 4))
+		for _, err := range []error{writeErr, textErr, copyErr} {
+			if !errors.Is(err, os.ErrClosed) {
+				t.Errorf("write to closed output: %v", err)
+			}
+		}
+		return errors.Join(fmt.Errorf("encode page: %w", writeErr), textErr, copyErr, inputErr)
+	})
+	if !errors.Is(err, os.ErrClosed) || !errors.Is(err, inputErr) {
+		t.Fatalf("lost output or input error: %v", err)
+	}
+	if strings.Contains(err.Error(), ".snctl-output-") || !strings.Contains(err.Error(), "encode page: ") {
+		t.Fatalf("unexpected output diagnostic: %v", err)
+	}
+}
 
 func TestMoveWithoutHardLinks(t *testing.T) {
 	t.Parallel()

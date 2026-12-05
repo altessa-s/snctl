@@ -103,3 +103,23 @@ func TestSyncFailures(t *testing.T) {
 		}
 	}
 }
+
+type currentCache struct{ *double }
+
+func (c currentCache) LastSync() (port.SyncMark, bool) {
+	return port.SyncMark{Path: "/", Files: true}, true
+}
+
+func TestCurrentSyncValidatesOptionsAndCancellation(t *testing.T) {
+	d := &double{held: true}
+	s := Service{Cloud: d, Cache: currentCache{d}, Local: d}
+	if _, err := s.Sync(t.Context(), "/", port.SyncOptions{Jobs: -1}); !errors.Is(err, port.ErrArgument) {
+		t.Errorf("current sync accepted negative jobs: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Inspect = func(context.Context, port.Entry) { cancel() }
+	defer cancel()
+	if _, err := s.Sync(ctx, "/", port.SyncOptions{Files: true}); !errors.Is(err, context.Canceled) {
+		t.Errorf("current sync lost cancellation: %v", err)
+	}
+}

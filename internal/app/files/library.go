@@ -5,9 +5,11 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -235,7 +237,11 @@ func (s Service) Usage(ctx context.Context, query string, depth int, all bool) (
 	if err != nil {
 		return report, err
 	}
-	for _, u := range folderTotals(entries, root) {
+	totals, err := folderTotals(entries, root)
+	if err != nil {
+		return report, err
+	}
+	for _, u := range totals {
 		if u.Depth <= depth {
 			report.Folders = append(report.Folders, *u)
 		}
@@ -248,7 +254,9 @@ func (s Service) Usage(ctx context.Context, query string, depth int, all bool) (
 		}
 		for _, e := range trash {
 			if !e.Folder && e.Size != nil {
-				report.Recycled += *e.Size
+				if err = addUsageBytes(&report.Recycled, e); err != nil {
+					return report, err
+				}
 			}
 		}
 	}
@@ -259,25 +267,45 @@ func (s Service) Usage(ctx context.Context, query string, depth int, all bool) (
 
 // folderTotals adds every file's declared size to the root and to each
 // folder above it.
-func folderTotals(entries []port.Entry, root string) map[string]*port.FolderUsage {
+func folderTotals(entries []port.Entry, root string) (map[string]*port.FolderUsage, error) {
 	totals := map[string]*port.FolderUsage{root: {Path: "/" + root}}
+	prefix := norm.NFC.String(root) + "/"
 	for _, e := range entries {
 		if e.Folder {
-			totals[e.Path] = &port.FolderUsage{Path: "/" + e.Path, Depth: strings.Count(strings.TrimPrefix(e.Path, root+"/"), "/") + 1}
+			relative := strings.TrimPrefix(norm.NFC.String(e.Path), prefix)
+			totals[e.Path] = &port.FolderUsage{Path: "/" + e.Path, Depth: strings.Count(relative, "/") + 1}
 		}
 	}
 	for _, e := range entries {
 		if e.Folder {
 			continue
 		}
-		for folder, u := range totals {
-			if folder == root || strings.HasPrefix(e.Path, folder+"/") {
+		total := totals[root]
+		if err := addUsageBytes(&total.Bytes, e); err != nil {
+			return nil, err
+		}
+		total.Files++
+
+		// Each ancestor is a subset of the checked, nonnegative root total.
+		parent, _, ok := strings.CutLast(e.Path, "/")
+		for ok && parent != root {
+			if u := totals[parent]; u != nil {
 				u.Files++
 				u.Bytes += size(e)
 			}
+			parent, _, ok = strings.CutLast(parent, "/")
 		}
 	}
-	return totals
+	return totals, nil
+}
+
+func addUsageBytes(total *int64, e port.Entry) error {
+	n := size(e)
+	if n < 0 || n > math.MaxInt64-*total {
+		return fmt.Errorf("%s: size exceeds supported usage range", cmp.Or(e.Path, e.Name, e.ID))
+	}
+	*total += n
+	return nil
 }
 
 // minGroup is the fewest files that make a group of duplicates.

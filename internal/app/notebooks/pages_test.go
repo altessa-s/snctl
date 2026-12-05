@@ -103,3 +103,34 @@ func TestAvailablePageRanges(t *testing.T) {
 		t.Fatal("missing input accepted")
 	}
 }
+
+func BenchmarkReadSelectedPages(b *testing.B) {
+	s, _ := setup()
+	n := port.Notebook{Kind: "note"}
+	var pages []int
+	for i := 1; i <= 512; i++ {
+		n.Pages = append(n.Pages, port.NotePage{Number: i})
+		n.Highlights = append(n.Highlights, port.NoteHighlight{Page: i + 256})
+		if i%2 == 0 {
+			pages = append(pages, i)
+		}
+	}
+	s.Reader = porttest.NoteReader{Notebook: n}
+	for b.Loop() {
+		got, err := s.ReadHighlights(b.Context(), "local.note", pages, nil)
+		if err != nil || len(got.Pages) != len(pages) {
+			b.Fatal(len(got.Pages), err)
+		}
+	}
+}
+
+func TestRenderPageCountMismatch(t *testing.T) {
+	for _, count := range []int{1, 3} {
+		s, _ := setup() // The reader reports two stored pages.
+		s.Renderer = porttest.Renderer{Pages: count}
+		r, err := s.Render(t.Context(), "local.note", "", port.RenderOptions{Format: "png"})
+		if !errors.Is(err, port.ErrNotebook) || r.Pages != min(count, 2) {
+			t.Errorf("renderer count %d: rendered %d pages, error %v", count, r.Pages, err)
+		}
+	}
+}

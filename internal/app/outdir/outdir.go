@@ -8,12 +8,14 @@
 package outdir
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,9 +96,11 @@ func SameTime(file, cloud time.Time) bool {
 // the order of entries, only on their paths and identifiers.
 func Paths(entries []port.Entry, top string, folders []string, name func(string) string) []string {
 	rels := make([]string, len(entries))
+	// Bookkeeping files and directories occupy names before files receive suffixes.
+	used := map[string]bool{MgetRecord: true, RenderRecord: true}
 	count := map[string]int{}
 	for _, f := range folders {
-		count[collisionKey(Folder(f, top))]++
+		used[collisionKey(Folder(f, top))] = true
 	}
 	for i, e := range entries {
 		parts := strings.Split(relative(e.Path, top), "/")
@@ -105,20 +109,25 @@ func Paths(entries []port.Entry, top string, folders []string, name func(string)
 		}
 		parts[len(parts)-1] = norm.NFC.String(domain.SafeName(name(e.Name)))
 		rels[i] = strings.Join(parts, "/")
-		count[collisionKey(rels[i])]++
+		key := collisionKey(rels[i])
+		count[key]++
+
+		// Render and text listings may include only the files below these directories.
+		for parent, _, ok := strings.CutLast(key, "/"); ok; parent, _, ok = strings.CutLast(parent, "/") {
+			used[parent] = true
+		}
 	}
 	order := sortedByIdentity(entries)
 	reserved := map[string]bool{}
 	for _, i := range order {
 		rel := rels[i]
-		if count[collisionKey(rel)] > 1 {
+		if key := collisionKey(rel); used[key] || count[key] > 1 {
 			ext := path.Ext(rel)
 			rel = path.Join(path.Dir(rel), domain.SafeName(fmt.Sprintf("%s (%s)%s", strings.TrimSuffix(path.Base(rel), ext), entries[i].ID, ext)))
 		}
 		rels[i] = rel
 		reserved[collisionKey(rel)] = true
 	}
-	used := map[string]bool{}
 	for _, i := range order {
 		base := rels[i]
 		rel := base
@@ -161,12 +170,9 @@ func sortedByIdentity(entries []port.Entry) []int {
 	for i := range order {
 		order[i] = i
 	}
-	key := func(i int) string { return entries[i].Path + "\x00" + entries[i].ID }
-	for i := 1; i < len(order); i++ {
-		for j := i; j > 0 && key(order[j]) < key(order[j-1]); j-- {
-			order[j], order[j-1] = order[j-1], order[j]
-		}
-	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		return cmp.Or(strings.Compare(entries[i].Path, entries[j].Path), strings.Compare(entries[i].ID, entries[j].ID))
+	})
 	return order
 }
 
