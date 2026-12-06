@@ -19,16 +19,21 @@ func (Reader) ParseDrawing(data []byte) (port.Notebook, error) {
 	if err != nil {
 		return port.Notebook{}, fmt.Errorf("%w: %w", port.ErrNotebook, err)
 	}
+	return port.Notebook{Kind: "drawing", Drawing: drawingInfo(d)}, nil
+}
+
+func drawingInfo(d *snspd.Drawing) *port.DrawingInfo {
 	info := &port.DrawingInfo{FormatVersion: d.Canvas.FormatVersion, Layers: make([]port.DrawingLayer, len(d.Layers))}
+	// Pointers into Canvas would keep the entire drawing, including its tile PNGs, alive.
 	if d.Canvas.HasWidth {
-		info.Width = &d.Canvas.Width
+		info.Width = new(d.Canvas.Width)
 	}
 	if d.Canvas.HasHeight {
-		info.Height = &d.Canvas.Height
+		info.Height = new(d.Canvas.Height)
 	}
 	for i, l := range d.Layers {
 		info.Layers[i] = port.DrawingLayer{ID: l.ID, Name: l.Name, Tiles: len(l.Tiles)}
 		info.Tiles += len(l.Tiles)
 	}
-	return port.Notebook{Kind: "drawing", Drawing: info}, nil
+	return info
 }

@@ -151,7 +151,7 @@ briefly exceed a lowered budget until readers close their files. Online cache
 failures fall back to the cloud, with diagnostics under `-v`; offline commands
 exit 1 and name the cause.
 
-Supernote exposes no root hash or generation in sncloud-go v1.0.0. An online
+Supernote exposes no root hash or generation in sncloud-go v1.0.1. An online
 library read takes one recursive listing and records it. A positive TTL trusts a
 listing confirmed less than that duration ago; its timestamp is not extended by
 cache hits. Writes and `sync` always list live and ignore TTL. Cloud file writes

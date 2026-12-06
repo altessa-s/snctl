@@ -120,7 +120,7 @@ func (d *outputDirectory) Produce(ctx context.Context, name string, write func(i
 	}
 	parent, err := d.root.OpenRoot(filepath.Dir(name))
 	if err != nil {
-		return fmt.Errorf("%s: cannot open output directory", name)
+		return fmt.Errorf("%s: cannot open output directory: %w", name, err)
 	}
 	defer func() { _ = parent.Close() }()
 	temp := ".snctl-output-" + rand.Text()
@@ -129,8 +129,8 @@ func (d *outputDirectory) Produce(ctx context.Context, name string, write func(i
 		return fmt.Errorf("%s: cannot create output: %w", name, errors.Unwrap(err))
 	}
 	defer func() { _ = f.Close(); _ = parent.Remove(temp) }()
-	if err = errors.Join(write(f), f.Sync(), f.Close()); err != nil {
-		return fmt.Errorf("%s: cannot write output", name)
+	if err = writeOutput(f, write); err != nil {
+		return fmt.Errorf("%s: cannot write output: %w", name, err)
 	}
 	if err = ctx.Err(); err != nil {
 		return err
@@ -142,4 +142,34 @@ func (d *outputDirectory) Produce(ctx context.Context, name string, write func(i
 		return fmt.Errorf("%s: cannot install output: %w", name, errors.Unwrap(err))
 	}
 	return nil
+}
+
+func writeOutput(f *os.File, write func(io.Writer) error) error {
+	w := outputWriter{f}
+	return errors.Join(write(w), w.withoutPath(f.Sync()), w.withoutPath(f.Close()))
+}
+
+// Strip the private filename before a producer can wrap a write error.
+type outputWriter struct{ file *os.File }
+
+func (w outputWriter) Write(p []byte) (int, error) {
+	n, err := w.file.Write(p)
+	return n, w.withoutPath(err)
+}
+
+func (w outputWriter) WriteString(s string) (int, error) {
+	n, err := w.file.WriteString(s)
+	return n, w.withoutPath(err)
+}
+
+func (w outputWriter) ReadFrom(r io.Reader) (int64, error) {
+	n, err := w.file.ReadFrom(r)
+	return n, w.withoutPath(err)
+}
+
+func (w outputWriter) withoutPath(err error) error {
+	if pe, ok := err.(*os.PathError); ok && pe.Path == w.file.Name() {
+		return pe.Err
+	}
+	return err
 }

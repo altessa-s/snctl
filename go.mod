@@ -7,10 +7,10 @@ toolchain go1.27.4
 require (
 	github.com/MakeNowJust/heredoc v1.0.0
 	github.com/altessa-s/go-atlas-core v0.3.3
-	github.com/altessa-s/sncloud-go v1.0.0
-	github.com/altessa-s/snnote-go v1.0.0
-	github.com/altessa-s/snrender-go v1.0.0
-	github.com/altessa-s/snspd-go v1.0.0
+	github.com/altessa-s/sncloud-go v1.0.1
+	github.com/altessa-s/snnote-go v1.0.1
+	github.com/altessa-s/snrender-go v1.0.1
+	github.com/altessa-s/snspd-go v1.0.1
 	github.com/coder/websocket v1.8.15
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/keybase/go-keychain v0.0.1

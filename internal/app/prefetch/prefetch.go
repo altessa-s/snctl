@@ -21,11 +21,12 @@ import (
 
 // Service fills the selected profile's cache after a live listing.
 type Service struct {
-	InitError error
-	Inspect   func(context.Context, port.Entry)
-	Cloud     port.Files
-	Cache     port.FileCache
-	Local     port.LocalFiles
+	Recognition port.RecognitionOperation
+	InitError   error
+	Inspect     func(context.Context, port.Entry)
+	Cloud       port.Files
+	Cache       port.FileCache
+	Local       port.LocalFiles
 }
 
 // Sync lists even when a previous complete sync covers the scope.
@@ -37,6 +38,12 @@ func (s Service) Sync(ctx context.Context, query string, opts port.SyncOptions) 
 	if s.Cache == nil {
 		return r, fmt.Errorf("%w: sync requires the cache; remove --no-cache", port.ErrArgument)
 	}
+	if opts.Jobs < 0 {
+		return r, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
+	}
+
+	ctx, flush := s.Recognition.Begin(ctx)
+	defer flush()
 	entries, err := s.scope(ctx, r.Path)
 	if err != nil {
 		return r, err
@@ -64,7 +71,7 @@ func (s Service) Sync(ctx context.Context, query string, opts port.SyncOptions) 
 	r.Current = len(missing) == 0
 	if covered && r.Current {
 		r.CacheBytes = status.Bytes
-		return r, nil
+		return r, ctx.Err()
 	}
 	err = s.fetch(ctx, missing, opts, &r)
 	status, statusErr := s.Cache.Status()
@@ -138,9 +145,6 @@ func (s Service) fetch(ctx context.Context, missing []port.Entry, opts port.Sync
 	jobs := opts.Jobs
 	if jobs == 0 {
 		jobs = 4
-	}
-	if jobs < 0 {
-		return fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
 	}
 	var mu sync.Mutex
 	progress := port.SyncProgress{FilesTotal: len(missing)}

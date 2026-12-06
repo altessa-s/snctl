@@ -246,3 +246,19 @@ func TestMirrorRetainsOnlySelectedDrawingInputs(t *testing.T) {
 		t.Fatal(store.keeps)
 	}
 }
+
+func TestCachedSnapshotUpdatesClientListing(t *testing.T) {
+	c := synthetic()
+	c.SetCache(&cacheDouble{}, false, 0, time.Now, nil)
+	view, err := c.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = view.Delete(t.Context(), port.Entry{ID: "10"}, true); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := c.List(t.Context(), "/", true)
+	if err != nil || len(entries) != 1 || entries[0].Path != "Note" {
+		t.Fatalf("listing after deletion = %+v, %v", entries, err)
+	}
+}

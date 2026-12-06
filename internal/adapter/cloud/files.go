@@ -376,10 +376,15 @@ func (c *Client) Snapshot(ctx context.Context) (port.Files, error) {
 	if c.view != nil {
 		return c, nil
 	}
-	entries, err := c.tree(ctx)
+	entries, err := c.cachedTree(ctx)
 	if err != nil {
 		return nil, err
 	}
+	// A cache-backed read already installed the shared, locked listing.
+	if c.view != nil {
+		return c, nil
+	}
+
 	view := *c
 	view.view = &listing{list: entries}
 	return &view, nil

@@ -11,6 +11,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -282,6 +283,13 @@ func TestRestoreValidation(t *testing.T) {
 				}
 			} else if err == nil {
 				t.Fatal("accepted", scenario)
+			} else if scenario == "damaged-body" {
+				if want := m.Files[0].Path + ": backup size or MD5 mismatch"; err.Error() != want {
+					t.Errorf("got %q, want %q", err, want)
+				}
+				if s.Upload.(*backupUpload).called != 0 {
+					t.Fatal("submitted damaged backup for upload")
+				}
 			}
 		})
 	}
@@ -432,6 +440,7 @@ func TestRemovedStorageFailures(t *testing.T) {
 
 type injectStorage struct {
 	port.BackupLocal
+	opens   map[string]int
 	produce string
 	remove  bool
 }
@@ -441,13 +450,21 @@ func (l injectStorage) OpenBackup(ctx context.Context, name string, create bool)
 	if err != nil {
 		return nil, err
 	}
-	return injectedRoot{BackupDirectory: root, produce: l.produce, remove: l.remove}, nil
+	return injectedRoot{BackupDirectory: root, produce: l.produce, remove: l.remove, opens: l.opens}, nil
 }
 
 type injectedRoot struct {
 	port.BackupDirectory
+	opens   map[string]int
 	produce string
 	remove  bool
+}
+
+func (r injectedRoot) Open(name string) (io.ReadCloser, error) {
+	if r.opens != nil {
+		r.opens[name]++
+	}
+	return r.BackupDirectory.Open(name)
 }
 
 func (r injectedRoot) Produce(ctx context.Context, name string, write func(io.Writer) error) error {
@@ -501,5 +518,52 @@ func TestRestoreRefusesNoncanonicalManifestPaths(t *testing.T) {
 				t.Fatal("upload called")
 			}
 		})
+	}
+}
+
+func TestBackupRejectsUnreadableGeneration(t *testing.T) {
+	for _, tc := range []struct{ name, recorded string }{
+		{"a.note", "NOTE//a.note"},
+		{"other.note", "NOTE/a.note"},
+	} {
+		s, c, dir := setup(t)
+		if _, err := s.Backup(t.Context(), dir, "/", port.BackupOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		c.entries[0].Name, c.entries[0].Path = tc.name, tc.recorded
+		if _, err := s.Backup(t.Context(), dir, "/", port.BackupOptions{}); err == nil {
+			t.Errorf("published an unrestorable entry %+v", tc)
+			continue
+		}
+		if got := load(t, dir); got.Files[0].Path != "NOTE/Note/A/a.note" {
+			t.Fatalf("previous manifest changed: %+v", got)
+		}
+	}
+}
+
+func TestBackupRejectsByteCountOverflow(t *testing.T) {
+	s, c, dir := setup(t)
+	c.entries[0].Size = new(int64(math.MaxInt64))
+	_, err := s.Backup(t.Context(), dir, "/", port.BackupOptions{})
+	if err == nil || !strings.Contains(err.Error(), "byte count") {
+		t.Fatalf("expected overflow during planning, got %v", err)
+	}
+}
+
+func TestRestoreReadsEachBodyOnce(t *testing.T) {
+	s, _, dir := setup(t)
+	if _, err := s.Backup(t.Context(), dir, "/", port.BackupOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m := load(t, dir)
+	opens := make(map[string]int)
+	s.Local = injectStorage{BackupLocal: s.Local, opens: opens}
+	if _, err := s.Restore(t.Context(), dir, "", port.UploadOptions{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range m.Files {
+		if got := opens[e.Stored]; got != 1 {
+			t.Errorf("opened %s %d times, want once", e.Stored, got)
+		}
 	}
 }

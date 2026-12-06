@@ -158,14 +158,18 @@ func (s Service) read(ctx context.Context, query string, pages []int, progress p
 		}
 		return n, errors.Join(err, ctx.Err())
 	}
+	available := pageNumbers(n, highlights)
+	selected := make(map[int]bool, len(pages))
 	for _, want := range pages {
-		if !slices.Contains(pageNumbers(n, highlights), want) {
-			return port.Notebook{}, missingPage(n, want, highlights)
+		if !available[want] {
+			return port.Notebook{}, missingPage(available, want)
 		}
+		selected[want] = true
 	}
-	n.Pages = slices.DeleteFunc(slices.Clone(n.Pages), func(p port.NotePage) bool { return !slices.Contains(pages, p.Number) })
-	n.Titles = slices.DeleteFunc(slices.Clone(n.Titles), func(t port.NoteTitle) bool { return !slices.Contains(pages, t.Page) })
-	n.Highlights = slices.DeleteFunc(slices.Clone(n.Highlights), func(h port.NoteHighlight) bool { return !slices.Contains(pages, h.Page) })
+
+	n.Pages = slices.DeleteFunc(slices.Clone(n.Pages), func(p port.NotePage) bool { return !selected[p.Number] })
+	n.Titles = slices.DeleteFunc(slices.Clone(n.Titles), func(t port.NoteTitle) bool { return !selected[t.Page] })
+	n.Highlights = slices.DeleteFunc(slices.Clone(n.Highlights), func(h port.NoteHighlight) bool { return !selected[h.Page] })
 	if highlights {
 		err = s.highlightText(ctx, query, &n, progress)
 	}
@@ -269,9 +273,16 @@ func (s Service) renderSourceData(ctx context.Context, name string, data, source
 		return port.RenderReport{}, fmt.Errorf("%w: source PDF overlays require a .mark and PDF or PNG with --page", port.ErrOptions)
 	}
 
-	if !overlay && (len(n.Pages) == 0 || o.Page != 0 && !slices.Contains(pageNumbers(n, false), o.Page)) {
-		return port.RenderReport{}, missingPage(n, o.Page, false)
+	pageIndex := -1
+	if !overlay {
+		if o.Page != 0 {
+			pageIndex = slices.IndexFunc(n.Pages, func(p port.NotePage) bool { return p.Number == o.Page })
+		}
+		if len(n.Pages) == 0 || o.Page != 0 && pageIndex < 0 {
+			return port.RenderReport{}, missingPage(pageNumbers(n, false), o.Page)
+		}
 	}
+
 	geometry := n
 	if overlay {
 		geometry.Pages = nil
@@ -289,8 +300,8 @@ func (s Service) renderSourceData(ctx context.Context, name string, data, source
 	if o.Page > 0 {
 		filename = fmt.Sprintf("%s-p%04d.%s", base, o.Page, o.Format)
 	}
-	if o.Page > 0 && !overlay {
-		o.Page = slices.Index(pageNumbers(n, false), o.Page) + 1
+	if pageIndex >= 0 {
+		o.Page = pageIndex + 1
 	}
 	var diagnostics port.OverlayDiagnostics
 	o.Diagnostics = &diagnostics
@@ -333,6 +344,10 @@ func (s Service) renderImages(
 	s.Files = disk
 	report.Path = dest
 	err = s.Renderer.RenderPages(ctx, data, o, func(index int, draw func(io.Writer) error) error {
+		// The reader and renderer obtain their page counts independently.
+		if index < 0 || index >= len(n.Pages) {
+			return fmt.Errorf("%w: renderer supplied page index %d for %d sheets", port.ErrNotebook, index, len(n.Pages))
+		}
 		path := filepath.Join(dest, fmt.Sprintf("%s-p%04d.%s", base, n.Pages[index].Number, o.Format))
 		if produceErr := s.Files.Produce(ctx, path, draw); produceErr != nil {
 			return produceErr
@@ -340,6 +355,9 @@ func (s Service) renderImages(
 		report.Pages++
 		return nil
 	})
+	if err == nil && report.Pages != len(n.Pages) {
+		err = fmt.Errorf("%w: renderer produced %d of %d sheets", port.ErrNotebook, report.Pages, len(n.Pages))
+	}
 	return report, err
 }
 

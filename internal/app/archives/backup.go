@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ const defaultJobs = 4
 
 // Service binds backup storage to the configured cloud and upload service.
 type Service struct {
+	Recognition       port.RecognitionOperation
 	Cloud             port.Files
 	Local             port.BackupLocal
 	Upload            port.BackupUploader
@@ -48,6 +50,8 @@ func (s Service) Backup(ctx context.Context, dir, query string, o port.BackupOpt
 	if o.All {
 		return r, fmt.Errorf("%w: --all is unavailable: the recycle-bin API has no original paths and complete MD5 metadata", port.ErrArgument)
 	}
+	ctx, flush := s.Recognition.Begin(ctx)
+	defer flush()
 	root, err := s.Local.OpenBackup(ctx, dir, true)
 	if err != nil {
 		return r, err
@@ -103,6 +107,11 @@ func validEntry(e port.Entry) error {
 	if e.ID == "" || strings.ContainsAny(e.ID, "/\\:") || e.ID == "." || e.ID == ".." {
 		return errors.New("invalid backup file identifier")
 	}
+	// Restore requires a canonical relative path whose basename matches the listing.
+	if e.Path == "" || e.Path != strings.TrimPrefix(path.Clean("/"+e.Path), "/") || e.Name != path.Base(e.Path) {
+		return errors.New("invalid backup entry path or name")
+	}
+
 	if strings.ContainsAny(path.Ext(e.Name), "/\\:") {
 		return errors.New("invalid file extension")
 	}
@@ -148,19 +157,23 @@ func (r contextReader) Read(b []byte) (int, error) {
 }
 
 func verify(ctx context.Context, root port.BackupDirectory, e port.BackupEntry) error {
-	info, err := root.Info(e.Stored)
-	if err != nil {
-		return err
-	}
-	if !info.Regular || info.Size != e.Size {
-		return fmt.Errorf("%s: missing or damaged backup file", e.Stored)
-	}
-	in, err := root.Open(e.Stored)
+	in, err := openStored(root, e)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
 	return checkedCopy(ctx, io.Discard, in, e)
+}
+
+func openStored(root port.BackupDirectory, e port.BackupEntry) (io.ReadCloser, error) {
+	info, err := root.Info(e.Stored)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Regular || info.Size != e.Size {
+		return nil, fmt.Errorf("%s: missing or damaged backup file", e.Stored)
+	}
+	return root.Open(e.Stored)
 }
 
 func readManifest(root port.BackupDirectory) (port.BackupManifest, error) {
@@ -184,7 +197,7 @@ func readManifest(root port.BackupDirectory) (port.BackupManifest, error) {
 		if err := validEntry(port.Entry{ID: e.ID, Name: e.Name, Path: e.Path, Size: &e.Size, Hash: e.MD5}); err != nil {
 			return m, err
 		}
-		if e.Path != path.Clean(e.Path) || !under("/"+e.Path, m.Path) || !validStored(e) || seen[e.Stored] {
+		if !under("/"+e.Path, m.Path) || e.Stored != storedName(e.ID, e.Name, e.MD5) || seen[e.Stored] {
 			return m, errors.New("invalid backup entry path or stored name")
 		}
 		seen[e.Stored] = true
@@ -262,6 +275,9 @@ func (s Service) writeFiles(ctx context.Context, root port.BackupDirectory, docs
 	var mu sync.Mutex
 	progress := port.SyncProgress{FilesTotal: len(docs)}
 	for _, e := range docs {
+		if *e.Size > math.MaxInt64-progress.BytesTotal {
+			return errors.New("backup byte count exceeds supported range")
+		}
 		progress.BytesTotal += *e.Size
 	}
 	indexes := make([]int, len(docs))
@@ -307,7 +323,7 @@ func backupNames(docs []port.Entry, next *port.BackupManifest) error {
 			return fmt.Errorf("duplicate file identifier %s", e.ID)
 		}
 		seen[e.ID] = true
-		stored := "files/" + e.ID + "-" + strings.ToLower(e.Hash) + strings.ToLower(path.Ext(e.Name))
+		stored := storedName(e.ID, e.Name, strings.ToLower(e.Hash))
 		next.Files[i] = port.BackupEntry{ID: e.ID, Name: e.Name, Path: e.Path, Size: *e.Size, MD5: strings.ToLower(e.Hash), Updated: e.Modified, Stored: stored}
 	}
 	return nil
@@ -348,7 +364,6 @@ func (s Service) plan(ctx context.Context, query string, old port.BackupManifest
 	return docs, live, covered, nil
 }
 
-func validStored(e port.BackupEntry) bool {
-	return e.Path == strings.TrimPrefix(path.Clean("/"+e.Path), "/") && e.Path != "" && e.Name == path.Base(e.Path) &&
-		e.Stored == "files/"+e.ID+"-"+e.MD5+strings.ToLower(path.Ext(e.Name))
+func storedName(id, name, digest string) string {
+	return "files/" + id + "-" + digest + strings.ToLower(path.Ext(name))
 }

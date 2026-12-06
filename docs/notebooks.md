@@ -3,7 +3,7 @@
 Back to the [README](../README.md).
 
 `text`, `highlights` and `note` read local files or canonical cloud paths through
-snnote-go v1.0.0. Atelier `.spd` inspection uses snspd-go v1.0.0. They do not edit notebooks.
+snnote-go v1.0.1. Atelier `.spd` inspection uses snspd-go v1.0.1. They do not edit notebooks.
 Local files need no cloud login.
 The native parser requires cgo and a C23 compiler; a portable build retains the
 commands and returns status 5 explaining the missing capability.
@@ -176,7 +176,7 @@ Pass a PDF or EPUB document to resolve its full-name `.mark` automatically,
 or pass the `.mark` directly as before. Without a sidecar the command fails
 with `<document> has no annotations`. Completion offers documents with marks
 and raw `.mark` files, using cached remote listings only.
-Only `.mark` notebooks carry document highlights. snrender-go v1.0.0 extracts
+Only `.mark` notebooks carry document highlights. snrender-go v1.0.1 extracts
 passage text from the sibling source PDF using document rectangles and stored
 page numbers, in the PDF engine's reading order. It performs no OCR. Local
 `Report.pdf.mark` uses `Report.pdf`; legacy `Report.mark` uses `Report.pdf` only
@@ -203,7 +203,7 @@ configured cache body budget if smaller. Oversized PDFs also warn and leave text
 null; local reads stop after the limit plus one byte, and cloud sizes are checked
 before download.
 `--page` extracts only selected highlights, including pages without ink sheets.
-The PDF is fetched once. snrender-go v1.0.0 reparses it once per highlight and
+The PDF is fetched once. snrender-go v1.0.1 reparses it once per highlight and
 returns one string for a rectangle union; it has no reusable document or batch
 API that preserves separate passages. Extraction is sequential with one call per
 selected highlight, so many highlights on a large PDF can be slow. Use `--page`
