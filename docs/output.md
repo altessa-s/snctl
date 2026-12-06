@@ -163,7 +163,7 @@ a bar, bytes and files done of their totals, the rate and the time left.
 
 `render` and `open` use their own `--format pdf|png|jpg|svg` for the file.
 `--json` or `SNCTL_FORMAT` selects their answer format independently. `text`
-and `highlights` have `--format text|markdown|json`; `note` uses the ordinary
+has `--format text|markdown|json`; `highlights` also accepts `table` and `plain`; `note` uses the ordinary
 answer formats. A page number is the notebook's own number listed by `note`:
 sequential from 1 for `.note`, with gaps where damaged pages were skipped, and
 source-document numbers for `.mark`. Selectors,
