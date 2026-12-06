@@ -179,7 +179,7 @@ The untouched cloud commands continue to use their existing ports.
 alone imports snrender-go. Depguard and architecture tests enforce those
 boundaries. Both have portable stubs; `norender` excludes only drawing.
 The rendering port accepts notebook bytes and optional source-document bytes,
-and the adapter uses snrender-go v1.0.0 overlay methods when the source is present.
+and the adapter uses snrender-go v1.0.1 overlay methods when the source is present.
 Overlay diagnostics cross the port as portable omission counts and warnings.
 The source-PDF indexes address the original pages, including pages without ink;
 standalone marks retain stored-sheet selection.

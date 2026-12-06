@@ -37,7 +37,7 @@ The report and its statuses are described in [output](output.md#transfer-reports
 
 The profile directory contains a `sync-lock` timestamp while ownership may be outstanding. A successful scope and release clears it. If a later acquisition is refused and this marker exists, snctl reports that a previous run may still hold the lock.
 
-The linked sncloud-go v1.0.0 exposes only `Device.WithSyncLock`. It releases after acknowledged acquisition, but does not attempt release if the start response is lost, and exposes no public acquire, release, or force-unlock method. Consequently snctl cannot implement `debug sync-lock release` or release an uncertain acquisition through that API. No direct protocol request is substituted for the library. A library change is required for automatic recovery.
+The linked sncloud-go v1.0.1 exposes only `Device.WithSyncLock`. It releases after acknowledged acquisition, but does not attempt release if the start response is lost, and exposes no public acquire, release, or force-unlock method. Consequently snctl cannot implement `debug sync-lock release` or release an uncertain acquisition through that API. No direct protocol request is substituted for the library. A library change is required for automatic recovery.
 
 For a private cloud, have its administrator inspect the account's synchronization state and clear the stale lock using that server's supported administration procedure, or wait for its configured expiry. For the official service, contact Supernote support if the lock does not clear. There is no verified universal timeout or public manual-unlock API to prescribe. Deleting the local timestamp alone does not release the remote lock. After remote recovery, a successful upload clears the timestamp.
 

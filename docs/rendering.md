@@ -134,7 +134,7 @@ A folder is exported recursively as PDFs, retaining its folder hierarchy with
 filesystem-safe names. Every member of a colliding PDF-name group gains an identifier suffix, independent of listing order. Windows device names and long components are made portable. `-j` /
 `--jobs` bounds concurrent notebooks, default 4. Failures are reported per
 document while other documents continue; any failure makes the command fail.
-`-a` / `--all` includes recycled notebooks. sncloud-go v1.0.0 does not expose
+`-a` / `--all` includes recycled notebooks. sncloud-go v1.0.1 does not expose
 their original paths, so `render / --all` places them under `.trash`.
 A narrower folder with ambiguous recycled notebooks is refused with guidance
 to use the root. Recycled folders cannot be traversed through this library;
@@ -160,7 +160,7 @@ it after closing the viewer. Failed previews are removed when possible.
 
 ## Limits and build requirements
 
-snrender-go v1.0.0 overlays `.mark` annotations on a source PDF. A single-file
+snrender-go v1.0.1 overlays `.mark` annotations on a source PDF. A single-file
 `render` or `open` automatically looks for the sibling PDF: `Report.pdf.mark`
 uses `Report.pdf`; a stem-only `Report.mark` looks for `Report.pdf`. If a PDF
 and EPUB share that stem, the legacy sidecar is ambiguous: render warns and
