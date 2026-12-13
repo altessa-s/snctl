@@ -1,6 +1,6 @@
 # Contributing
 
-Use Go 1.27 with toolchain go1.27.4. Native builds honor Go’s cgo setting; macOS Keychain support and the race
+Use Go 1.27 with toolchain go1.27.5. Native builds honor Go’s cgo setting; macOS Keychain support and the race
 detector need a supported native compiler. `make build-nocgo` checks the
 portable build, which lacks Keychain support. Tools are pinned
 in `devtools` and built into `bin/tools`, not installed into the user's bin.

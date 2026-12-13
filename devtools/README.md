@@ -11,7 +11,7 @@ Module `github.com/altessa-s/snctl/devtools` pins the development tools of snctl
 | gosec           | `github.com/securego/gosec/v2/cmd/gosec`                 | `gosec`, `security-scan`      |
 | govulncheck     | `golang.org/x/vuln/cmd/govulncheck`                      | `security-scan`               |
 | dupl            | `github.com/mibk/dupl`                                   | `dupl`, `dupl-check`          |
-| benchstat       | `golang.org/x/perf/cmd/benchstat`                        | comparing `bench-count` runs  |
+| benchstat       | `golang.org/x/perf/cmd/benchstat`                        | comparing `make bench` runs   |
 | copyright check | `github.com/altessa-s/go-copyright-checker`              | `copyright`                   |
 
 ## Layout
@@ -27,7 +27,8 @@ The module has no behavior a test could assert (blank imports only), so it has n
 ## Usage
 
 ```sh
-# Make targets install their tool from this module before running it.
+# Make targets build their tool from this module into bin/tools before running it.
+# To use one directly:
 go -C devtools install github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 golangci-lint run ./...
 ```
