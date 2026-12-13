@@ -71,7 +71,7 @@ for its linked Go modules and native libraries. See [builds and releases](docs/r
 
 ## Build from source
 
-Go 1.27, with toolchain go1.27.4. macOS Keychain support needs cgo and Apple’s command-line tools. Notebook reading needs a C23 compiler; rendering uses Apple frameworks on macOS and the Cairo stack plus PDFium on Linux and Windows. See [rendering setup](docs/rendering.md#limits-and-build-requirements).
+Go 1.27, with toolchain go1.27.5. macOS Keychain support needs cgo and Apple’s command-line tools. Notebook reading needs a C23 compiler; rendering uses Apple frameworks on macOS and the Cairo stack plus PDFium on Linux and Windows. See [rendering setup](docs/rendering.md#limits-and-build-requirements).
 
 ```sh
 git clone https://github.com/altessa-s/snctl.git
