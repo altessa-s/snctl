@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/MakeNowJust/heredoc v1.0.0
 	github.com/altessa-s/go-atlas-core v0.5.0
-	github.com/altessa-s/sncloud-go v1.0.1
+	github.com/altessa-s/sncloud-go v1.0.2
 	github.com/altessa-s/snnote-go v1.0.1
 	github.com/altessa-s/snrender-go v1.0.1
 	github.com/altessa-s/snspd-go v1.0.1
@@ -24,8 +24,8 @@ require (
 )
 
 require (
-	github.com/altessa-s/go-atlas-net v0.2.0 // indirect
-	github.com/altessa-s/go-tlsutils v0.2.0 // indirect
+	github.com/altessa-s/go-atlas-net v0.6.1 // indirect
+	github.com/altessa-s/go-tlsutils v0.3.1 // indirect
 	github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/sony/gobreaker/v2 v2.4.0 // indirect
