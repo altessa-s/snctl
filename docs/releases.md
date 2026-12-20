@@ -27,8 +27,8 @@ trixie, install `libcairo2 libfreetype6 libgdk-pixbuf-2.0-0 zlib1g` to run it.
 Windows builds use matching MSYS2 CLANG64 or CLANGARM64 packages and carry their
 runtime DLLs beside the executable. Keep the archive's files together.
 
-snrender-go v1.0.1 requires PDFium for all Cairo builds. Setup fetches the
-binding's pinned chromium/8125 SDK using its vendored, checksum-verified
+snrender-go v1.0.2 requires PDFium for all Cairo builds. Setup fetches the
+binding's pinned chromium/8206 SDK using its vendored, checksum-verified
 `fetch-pdfium.py`; callers supply `CGO_CFLAGS` and `CGO_LDFLAGS`.
 Linux full archives ship `libpdfium.so` beside `snctl`, found through a literal
 `$ORIGIN` run path. Windows full archives ship `pdfium.dll` beside `snctl.exe`,

@@ -160,7 +160,7 @@ it after closing the viewer. Failed previews are removed when possible.
 
 ## Limits and build requirements
 
-snrender-go v1.0.1 overlays `.mark` annotations on a source PDF. A single-file
+snrender-go v1.0.2 overlays `.mark` annotations on a source PDF. A single-file
 `render` or `open` automatically looks for the sibling PDF: `Report.pdf.mark`
 uses `Report.pdf`; a stem-only `Report.mark` looks for `Report.pdf`. If a PDF
 and EPUB share that stem, the legacy sidecar is ambiguous: render warns and
