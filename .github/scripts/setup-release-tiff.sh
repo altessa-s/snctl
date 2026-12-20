@@ -15,6 +15,11 @@ grep -q -- '--enable-jbig' PKGBUILD
 sed -i 's/--enable-jbig/--disable-jbig/g' PKGBUILD
 # makepkg --syncdeps installs build dependencies through sudo, which MSYS2
 # lacks; the runner's shell may install them with pacman directly.
+# A PKGBUILD may read CARCH, which makepkg sets and this shell does not: unset,
+# it silently drops what it guards (libtiff 4.7.2-2 guards python-sphinx with
+# it), and makepkg then refuses the dependency nobody installed.
+CARCH=${MSYSTEM_CARCH:-${MINGW_PACKAGE_PREFIX##*-}}
+export CARCH
 # shellcheck disable=SC1091,SC2154
 deps=$(source ./PKGBUILD && printf '%s\n' "${depends[@]:-}" "${makedepends[@]:-}" "${checkdepends[@]:-}")
 mapfile -t deps < <(grep -v '^$' <<< "$deps")
