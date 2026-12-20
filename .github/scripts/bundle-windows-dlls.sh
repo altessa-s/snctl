@@ -112,7 +112,11 @@ while IFS= read -r line; do
     where=$(printf '%s' "$path" | lower)
     parent_is_system "$indent" || true
     depths+=("$indent")
-    if [[ "$where" == "$windows"* ]]; then
+    # An API set name (api-ms-*, ext-ms-*) is mapped by the Windows loader
+    # itself, whatever copy a search on PATH turns up: hosted runners carry
+    # stray ones under Java and the Windows Kits. Neither it nor what it
+    # imports is the package's to ship.
+    if [[ "$name" =~ ^(api|ext)-ms- ]] || [[ "$where" == "$windows"* ]]; then
         system_parent+=(1)
         continue
     fi
