@@ -10,10 +10,10 @@ github.com/altessa-s/sncloud-go v1.0.2 h1:6JsCveGAtXBok2RCPGJIP0Dcj8+uiwFKxR6p0I
 github.com/altessa-s/sncloud-go v1.0.2/go.mod h1:84RkuRYH3RC+X0RawHsANRTTQh/dNLqRZcpKzvBfO2A=
 github.com/altessa-s/snnote-go v1.0.1 h1:4L5g6uc2GW62JChvXLogW6rNvCBU823PDWfCgA2pVko=
 github.com/altessa-s/snnote-go v1.0.1/go.mod h1:kfbLVYWma51ZRTv1Sihb9gm2Y37S4fwhHzgw/fgrNn0=
-github.com/altessa-s/snrender-go v1.0.1 h1:1OzMPBzEqgm0rO1LaO/jSt90xFNwFABqY4Yq3M4aefk=
-github.com/altessa-s/snrender-go v1.0.1/go.mod h1:vHyrCz53swTRueczhwYZQGckUNBXekhbRkutzQp8G9c=
-github.com/altessa-s/snspd-go v1.0.1 h1:rHPNn86rFLWb4oVuitKSeIn0bwqNB+G7Z4KWBp8jLXo=
-github.com/altessa-s/snspd-go v1.0.1/go.mod h1:N9Za3RrHd5VQvCusU86qjZcasM+DAHDT0fbXKCdBWXU=
+github.com/altessa-s/snrender-go v1.0.2 h1:ioZd+v9bCGQSFi8FSWOjsz75YhhLzxkN9b0xnuOFTXI=
+github.com/altessa-s/snrender-go v1.0.2/go.mod h1:vHyrCz53swTRueczhwYZQGckUNBXekhbRkutzQp8G9c=
+github.com/altessa-s/snspd-go v1.0.2 h1:C61208JlproWa82wcYkofyEyJ+NRrvpE+mWnbs8cqPg=
+github.com/altessa-s/snspd-go v1.0.2/go.mod h1:N9Za3RrHd5VQvCusU86qjZcasM+DAHDT0fbXKCdBWXU=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
 github.com/coder/websocket v1.8.17 h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=

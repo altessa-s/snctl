@@ -9,8 +9,8 @@ require (
 	github.com/altessa-s/go-atlas-core v0.5.1
 	github.com/altessa-s/sncloud-go v1.0.2
 	github.com/altessa-s/snnote-go v1.0.1
-	github.com/altessa-s/snrender-go v1.0.1
-	github.com/altessa-s/snspd-go v1.0.1
+	github.com/altessa-s/snrender-go v1.0.2
+	github.com/altessa-s/snspd-go v1.0.2
 	github.com/coder/websocket v1.8.17
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/keybase/go-keychain v0.0.1
