@@ -23,6 +23,7 @@ func (s SyncLockState) Pending() (bool, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
+
 	return err == nil, err
 }
 
@@ -31,7 +32,9 @@ func (s SyncLockState) Mark() error {
 	if err := (Files{}).MkdirAll(filepath.Dir(s.Path)); err != nil {
 		return err
 	}
+
 	stamp := time.Now().UTC().Format(time.RFC3339Nano) //nolint:forbidigo // diagnostic wall-clock timestamp persisted across processes
+
 	return (Files{}).Produce(context.Background(), s.Path, func(w io.Writer) error { _, err := io.WriteString(w, stamp+"\n"); return err })
 }
 
@@ -41,5 +44,6 @@ func (s SyncLockState) Clear() error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+
 	return err
 }

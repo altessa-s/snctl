@@ -27,6 +27,7 @@ func (c *Client) Watch(ctx context.Context) iter.Seq2[port.Change, error] {
 				yield(port.Change{}, c.failure("watch", "", err))
 				return
 			}
+
 			for _, event := range changes(change) {
 				if !yield(event, nil) {
 					return
@@ -36,35 +37,46 @@ func (c *Client) Watch(ctx context.Context) iter.Seq2[port.Change, error] {
 	}
 }
 
+// changes converts one library change into port changes: a connection event stays one, and every changed file,
+// task and digest becomes its own event.
 func changes(change sncloud.Change) []port.Change {
 	events := []port.Change{}
+
 	kind := string(change.Type)
 	if change.Type == sncloud.ChangeConnected {
 		return []port.Change{{Type: kind}}
 	}
+
 	for _, r := range change.Files {
 		e := port.Change{Type: kind, Kind: string(r.Kind)}
 		if r.ID != nil {
 			e.ID = r.ID.String()
 		}
+
 		if r.Path != nil {
 			e.Path = *r.Path
 		}
+
 		events = append(events, e)
 	}
+
 	for _, r := range change.Tasks {
 		e := port.Change{Type: kind, Kind: string(r.Kind)}
 		if r.TaskID != nil {
 			e.ID = *r.TaskID
 		}
+
 		events = append(events, e)
 	}
+
 	for _, r := range change.Digests {
 		e := port.Change{Type: kind, Kind: string(r.Kind)}
 		if r.ID != nil {
 			e.ID = r.ID.String()
 		}
+
 		events = append(events, e)
 	}
+
 	return events
 }

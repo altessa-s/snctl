@@ -49,22 +49,27 @@ func ParseSize(s string) (int64, bool) {
 // number: "0.5" is half a byte, not 0.
 func parseSize(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
+
 	i := strings.IndexFunc(s, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
 	if i < 0 {
 		i = len(s)
 	}
+
 	unit, ok := sizeUnits[strings.ToLower(strings.TrimSpace(s[i:]))]
 	if !ok || i == 0 {
 		return 0, false
 	}
+
 	n, err := strconv.ParseFloat(s[:i], 64)
 	if err != nil || n < 0 {
 		return 0, false
 	}
+
 	bytes := n * float64(unit)
 	if bytes >= math.MaxInt64 {
 		return 0, false
 	}
+
 	return bytes, true
 }
 
@@ -75,10 +80,12 @@ func parseBudget(key, value string) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
+
 	n, ok := parseSize(value)
 	if !ok || (n != 0 && n < float64(MinCacheBudget)) {
 		return 0, fmt.Errorf("%w: %s = %q: a budget is a size of at least 1MiB, such as \"512MiB\" or \"4GiB\", or 0 for no limit", ErrConfig, key, value)
 	}
+
 	return int64(n), nil
 }
 
@@ -117,6 +124,7 @@ func (b Budgets) Of(profile string) Budget {
 			return Budget{Bytes: n, Source: c.source}
 		}
 	}
+
 	return Budget{Bytes: DefaultCacheBudget, Source: SourceDefault}
 }
 
@@ -125,5 +133,6 @@ func budgetsOf(env map[string]string, f File) (Budgets, error) {
 	if _, err := parseBudget(EnvCacheBudget, env[EnvCacheBudget]); err != nil {
 		return Budgets{}, err
 	}
+
 	return Budgets{env: env[EnvCacheBudget], file: f}, nil
 }

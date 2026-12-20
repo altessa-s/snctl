@@ -47,6 +47,7 @@ func (s Streams) getenv(key string) string {
 	if s.Getenv != nil {
 		return s.Getenv(key)
 	}
+
 	return os.Getenv(key)
 }
 
@@ -59,57 +60,73 @@ func (e *Env) Output(cmd *cobra.Command) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
+
 	r, ok := output.Lookup(name)
 	if !ok {
 		return Output{}, Usagef("unknown output format %q: use %s", name, strings.Join(output.Names(), ", "))
 	}
+
 	color, err := e.color(cmd, name)
 	if err != nil {
 		return Output{}, err
 	}
+
 	style := output.Style{Color: color}
 	if e.Streams.OutTerminal {
 		style.Width = e.Streams.Width
 	}
+
 	return Output{Format: name, Renderer: r, Style: style}, nil
 }
 
+// formatName returns the output format chosen by the flag or the environment.
 func (e *Env) formatName(cmd *cobra.Command) (string, error) {
 	asJSON, _ := cmd.Flags().GetBool(FlagJSON) //nolint:errcheck // the flag is persistent on the root
+
 	f := globalFlag(cmd, FlagFormat)
 	if f != nil && f.Changed {
 		name := f.Value.String()
 		if name == "text" {
 			name = output.FormatPlain
 		}
+
 		if asJSON && name != output.FormatJSON {
 			return "", Usagef("--json and --format %s disagree", name)
 		}
+
 		return name, nil
 	}
+
 	if asJSON {
 		return output.FormatJSON, nil
 	}
+
 	if name := e.Streams.getenv(FormatEnv); name != "" {
 		if name == "text" {
 			name = output.FormatPlain
 		}
+
 		if _, ok := output.Lookup(name); !ok {
 			return "", Usagef("%s=%s: unknown output format: use %s", FormatEnv, name, strings.Join(output.Names(), ", "))
 		}
+
 		return name, nil
 	}
+
 	if e.Streams.OutTerminal {
 		return output.FormatTable, nil
 	}
+
 	return output.FormatPlain, nil
 }
 
+// color reports whether output in the given format is colored.
 func (e *Env) color(cmd *cobra.Command, format string) (bool, error) {
 	mode := ColorAuto
 	if f := globalFlag(cmd, FlagColor); f != nil {
 		mode = f.Value.String()
 	}
+
 	switch mode {
 	case ColorAlways:
 		return true, nil
@@ -142,6 +159,7 @@ func (e *Env) Emit(cmd *cobra.Command, r output.Result) error {
 	if err != nil {
 		return err
 	}
+
 	return o.Renderer.Render(cmd.OutOrStdout(), r, o.Style)
 }
 
@@ -154,38 +172,48 @@ func (e *Env) Stream(cmd *cobra.Command, cols []output.Column) output.Emitter {
 		if err != nil {
 			return nil, err
 		}
+
 		return output.Stream(cmd.OutOrStdout(), o.Renderer, cols, o.Style)
 	}}
 }
 
+// lazyStream opens the real stream only when the first row or the end arrives.
 type lazyStream struct {
 	start func() (output.Emitter, error)
 	em    output.Emitter
 }
 
+// begin starts the underlying stream once.
 func (l *lazyStream) begin() error {
 	if l.em != nil {
 		return nil
 	}
+
 	em, err := l.start()
 	l.em = em
+
 	return err
 }
 
+// Row writes one row to the stream.
 func (l *lazyStream) Row(r output.Row) error {
 	if err := l.begin(); err != nil {
 		return err
 	}
+
 	return l.em.Row(r)
 }
 
+// End finishes the stream with the final value.
 func (l *lazyStream) End(final any) error {
 	if l.em == nil && final == nil {
 		return nil
 	}
+
 	if err := l.begin(); err != nil {
 		return err
 	}
+
 	return l.em.End(final)
 }
 
@@ -194,11 +222,14 @@ func (e *Env) FormatSource(cmd *cobra.Command) string {
 	if f := globalFlag(cmd, FlagFormat); f != nil && f.Changed {
 		return "--format " + f.Value.String()
 	}
+
 	if asJSON, _ := cmd.Flags().GetBool(FlagJSON); asJSON {
 		return "--json"
 	}
+
 	if value := e.Streams.getenv(FormatEnv); value != "" {
 		return FormatEnv + "=" + value
 	}
+
 	return "the default output format"
 }

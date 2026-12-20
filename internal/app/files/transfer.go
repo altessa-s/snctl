@@ -24,8 +24,10 @@ func each(ctx context.Context, indexes []int, jobs int, do func(context.Context,
 	if jobs <= 0 {
 		jobs = DefaultJobs
 	}
+
 	jobs = min(jobs, max(1, len(indexes)))
 	work := make(chan int)
+
 	var wg sync.WaitGroup
 	for range jobs {
 		wg.Go(func() {
@@ -34,12 +36,15 @@ func each(ctx context.Context, indexes []int, jobs int, do func(context.Context,
 			}
 		})
 	}
+
 	for _, i := range indexes {
 		if ctx.Err() != nil {
 			break
 		}
+
 		work <- i
 	}
+
 	close(work)
 	wg.Wait()
 }
@@ -52,6 +57,7 @@ type tracker struct {
 	state  port.SyncProgress
 }
 
+// newTracker returns a tracker for a transfer of files files and bytes bytes in total, reporting through report.
 func newTracker(report func(port.SyncProgress), files int, bytes int64) *tracker {
 	return &tracker{report: report, done: map[int]int64{}, state: port.SyncProgress{BytesTotal: bytes, FilesTotal: files}}
 }
@@ -61,9 +67,11 @@ func (t *tracker) file(i int) port.Progress {
 	if t.report == nil {
 		return nil
 	}
+
 	return func(n, _ int64) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+
 		t.state.Bytes += n - t.done[i]
 		t.done[i] = n
 		t.report(t.state)
@@ -75,23 +83,31 @@ func (t *tracker) finish() {
 	if t.report == nil {
 		return
 	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.state.Files++
 	t.report(t.state)
 }
 
+// failed marks item as failed with the reason from err. A conflict becomes StatusExists, and a reason that starts
+// with "skipped: " becomes StatusSkipped.
 func failed(item port.TransferItem, err error) port.TransferItem {
 	item.Status, item.Reason = port.StatusFailed, reason(err)
 	if errors.Is(err, port.ErrConflict) {
 		item.Status = port.StatusExists
 	}
+
 	if strings.HasPrefix(item.Reason, "skipped: ") {
 		item.Status = port.StatusSkipped
 	}
+
 	return item
 }
 
+// reason returns "interrupted" for a canceled context, "timed out" for an expired deadline, and the error text
+// for anything else.
 func reason(err error) string {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -99,6 +115,7 @@ func reason(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timed out"
 	}
+
 	return err.Error()
 }
 
@@ -108,24 +125,31 @@ func outcome(ctx context.Context, r port.TransferReport, verb string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	var errs []error
+
 	for _, item := range r.Items {
 		if item.Status == port.StatusSkipped && strings.HasPrefix(item.Reason, "skipped: ") {
 			errs = append(errs, errors.New(item.Reason))
 		}
 	}
+
 	if n := r.Counts[port.StatusFailed]; n > 0 {
 		errs = append(errs, fmt.Errorf("%d of %d %s failed", n, len(r.Items), verb))
 	}
+
 	if n := r.Counts[port.StatusExists]; n > 0 {
 		errs = append(errs, fmt.Errorf("%w: %d already in the cloud; --replace overwrites them", port.ErrConflict, n))
 	}
+
 	return errors.Join(errs...)
 }
 
+// size returns the size of e, or zero when the cloud did not report one.
 func size(e port.Entry) int64 {
 	if e.Size == nil {
 		return 0
 	}
+
 	return *e.Size
 }

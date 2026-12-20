@@ -28,9 +28,11 @@ func MarkOwner(name string) string {
 	if !strings.HasSuffix(name, ".mark") {
 		return ""
 	}
+
 	owner := strings.TrimSuffix(name, ".mark")
 	if DocumentName(owner) {
 		return owner
 	}
+
 	return ""
 }

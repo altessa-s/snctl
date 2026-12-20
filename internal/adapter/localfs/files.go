@@ -21,13 +21,16 @@ func (f Files) Stage(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	name := file.Name()
 	_, copyErr := io.Copy(file, r)
+
 	err = errors.Join(copyErr, file.Close())
 	if err != nil {
 		_ = os.Remove(name)
 		return "", err
 	}
+
 	return name, nil
 }
 
@@ -43,41 +46,53 @@ func (Files) Save(source, destination, name string, stdout io.Writer) error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
+
 	if destination == "-" {
 		_, err = io.Copy(stdout, in)
 		return err
 	}
+
 	info, err := os.Stat(destination)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+
 	if err == nil && info.IsDir() {
 		if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 			return errors.New("unsafe remote filename")
 		}
+
 		destination = filepath.Join(destination, name)
 	}
+
 	out, err := os.CreateTemp(filepath.Dir(destination), ".snctl-download-*")
 	if err != nil {
 		return err
 	}
+
 	defer func() { _ = os.Remove(out.Name()) }()
+
 	_, copyErr := io.Copy(out, in)
+
 	err = errors.Join(copyErr, out.Sync(), out.Close())
 	if err != nil {
 		return err
 	}
+
 	return os.Rename(out.Name(), destination)
 }
 
 // Open reads a transfer file.
 func (Files) Open(name string) (io.ReadCloser, error) { return open(name) }
 
+// open opens the file name for reading through a root on its parent directory, so a link at the last element cannot
+// lead out of that directory.
 func open(name string) (*os.File, error) {
 	root, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+
 	return root.Open(filepath.Base(name))
 }

@@ -48,6 +48,7 @@ func NewDrive(disk *NotebookFiles, files map[string]string) *Drive {
 	for name, data := range files {
 		d.seed(name, []byte(data))
 	}
+
 	return d
 }
 
@@ -55,6 +56,7 @@ func NewDrive(disk *NotebookFiles, files map[string]string) *Drive {
 func (d *Drive) Seed(name, data string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	d.seed(name, []byte(data))
 }
 
@@ -62,44 +64,55 @@ func (d *Drive) Seed(name, data string) {
 func (d *Drive) Drop(name string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	delete(d.Files, name)
 }
 
+// seed stores a copy of data under name and creates every ancestor folder, without taking the lock.
 func (d *Drive) seed(name string, data []byte) {
 	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
 		d.Folders[dir] = true
 		d.id(dir)
 	}
+
 	d.Files[name] = bytes.Clone(data)
 	d.touch(name)
 }
 
+// id returns the stable numeric string identifier of name, assigning the next one on first use.
 func (d *Drive) id(name string) string {
 	if d.ids == nil {
 		d.ids = map[string]string{}
 	}
+
 	if id, ok := d.ids[name]; ok {
 		return id
 	}
+
 	d.next++
 	d.ids[name] = strconv.Itoa(d.next)
+
 	return d.ids[name]
 }
 
+// touch gives name a fresh, strictly increasing modification time and makes sure it has an identifier.
 func (d *Drive) touch(name string) {
 	if d.stamps == nil {
 		d.stamps = map[string]time.Time{}
 	}
+
 	d.next++
 	d.stamps[name] = time.Unix(driveEpoch+int64(d.next), 0).UTC()
 	d.id(name)
 }
 
+// call records "op name" in Calls and returns the error scripted in Fail for that pair, or else for the bare op.
 func (d *Drive) call(op, name string) error {
 	d.Calls = append(d.Calls, strings.TrimSpace(op+" "+name))
 	if err := d.Fail[op+" "+name]; err != nil {
 		return err
 	}
+
 	return d.Fail[op]
 }
 
@@ -107,47 +120,59 @@ func (d *Drive) call(op, name string) error {
 func (d *Drive) Count(op string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	n := 0
+
 	for _, c := range d.Calls {
 		if c == op || strings.HasPrefix(c, op+" ") {
 			n++
 		}
 	}
+
 	return n
 }
 
+// entry builds the port.Entry for a folder or file name, or reports false when neither exists.
 func (d *Drive) entry(name string) (port.Entry, bool) {
 	if d.Folders[name] {
 		return port.Entry{ID: d.id(name), Name: path.Base(name), Path: name, Folder: true}, true
 	}
+
 	data, ok := d.Files[name]
 	if !ok {
 		return port.Entry{}, false
 	}
+
 	size := int64(len(data))
 	stamp := d.stamps[name]
+
 	return port.Entry{ID: d.id(name), Name: path.Base(name), Path: name, Size: &size, Hash: ContentHash(data), Modified: &stamp}, true
 }
 
+// clean returns name as a rooted, normalized path with the leading and trailing slashes removed.
 func clean(name string) string { return strings.Trim(path.Clean("/"+name), "/") }
 
 // List returns the subtree in path order.
 func (d *Drive) List(_ context.Context, folder string, recursive bool) ([]port.Entry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if err := d.call("list", ""); err != nil {
 		return nil, err
 	}
+
 	folder = clean(folder)
 	if folder != "" && !d.Folders[folder] {
 		return nil, port.ErrNotFound
 	}
+
 	names := slices.Sorted(func(yield func(string) bool) {
 		for name := range d.Folders {
 			if !yield(name) {
 				return
 			}
 		}
+
 		for name := range d.Files {
 			if !yield(name) {
 				return
@@ -155,6 +180,7 @@ func (d *Drive) List(_ context.Context, folder string, recursive bool) ([]port.E
 		}
 	})
 	out := []port.Entry{}
+
 	for _, name := range names {
 		parent := clean(path.Dir(name))
 		if parent == folder || recursive && (folder == "" || strings.HasPrefix(name, folder+"/")) {
@@ -162,6 +188,7 @@ func (d *Drive) List(_ context.Context, folder string, recursive bool) ([]port.E
 			out = append(out, e)
 		}
 	}
+
 	return out, nil
 }
 
@@ -169,13 +196,16 @@ func (d *Drive) List(_ context.Context, folder string, recursive bool) ([]port.E
 func (d *Drive) Stat(_ context.Context, name string) (port.Entry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if err := d.call("stat", clean(name)); err != nil {
 		return port.Entry{}, err
 	}
+
 	e, ok := d.entry(clean(name))
 	if !ok {
 		return port.Entry{}, port.ErrNotFound
 	}
+
 	return e, nil
 }
 
@@ -183,6 +213,7 @@ func (d *Drive) Stat(_ context.Context, name string) (port.Entry, error) {
 func (d *Drive) Snapshot(context.Context) (port.Files, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d, d.call("snapshot", "")
 }
 
@@ -193,9 +224,12 @@ func (d *Drive) WithSyncLock(ctx context.Context, body func(context.Context) err
 		d.mu.Unlock()
 		return err
 	}
+
 	d.Locked = true
+
 	d.mu.Unlock()
 	defer func() { d.mu.Lock(); d.Locked = false; d.mu.Unlock() }()
+
 	return body(ctx)
 }
 
@@ -207,15 +241,19 @@ func (d *Drive) Download(ctx context.Context, e port.Entry, p port.Progress) (st
 	d.next++
 	staged := "staged-" + strconv.Itoa(d.next)
 	d.mu.Unlock()
+
 	if err != nil {
 		return "", err
 	}
+
 	if !ok {
 		return "", port.ErrNotFound
 	}
+
 	if p != nil {
 		p(int64(len(data)), int64(len(data)))
 	}
+
 	return staged, d.Disk.Produce(ctx, staged, func(w io.Writer) error { _, werr := w.Write(data); return werr })
 }
 
@@ -225,26 +263,34 @@ func (d *Drive) Upload(_ context.Context, file, name string, p port.Progress) (p
 	if err != nil {
 		return port.Entry{}, err
 	}
+
 	data, err := io.ReadAll(r)
 	_ = r.Close()
+
 	if err != nil {
 		return port.Entry{}, err
 	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	name = clean(name)
 	if err = d.call("upload", name); err != nil {
 		return port.Entry{}, err
 	}
+
 	if !d.Folders[clean(path.Dir(name))] || d.Folders[name] {
 		return port.Entry{}, port.ErrNotFound
 	}
+
 	if p != nil {
 		p(int64(len(data)), int64(len(data)))
 	}
+
 	d.Files[name] = data
 	d.touch(name)
 	e, _ := d.entry(name)
+
 	return e, nil
 }
 
@@ -252,18 +298,23 @@ func (d *Drive) Upload(_ context.Context, file, name string, p port.Progress) (p
 func (d *Drive) Mkdir(_ context.Context, name string) (port.Entry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	name = clean(name)
 	if err := d.call("mkdir", name); err != nil {
 		return port.Entry{}, err
 	}
+
 	if _, exists := d.entry(name); exists {
 		return port.Entry{}, port.ErrConflict
 	}
+
 	if parent := clean(path.Dir(name)); parent != "" && !d.Folders[parent] {
 		return port.Entry{}, port.ErrNotFound
 	}
+
 	d.Folders[name] = true
 	e, _ := d.entry(name)
+
 	return e, nil
 }
 
@@ -271,18 +322,22 @@ func (d *Drive) Mkdir(_ context.Context, name string) (port.Entry, error) {
 func (d *Drive) Move(_ context.Context, e port.Entry, destination string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if err := d.call("move", e.Path); err != nil {
 		return err
 	}
+
 	data, ok := d.Files[e.Path]
 	if !ok {
 		return port.ErrNotFound
 	}
+
 	delete(d.Files, e.Path)
 	d.Files[clean(destination)] = data
 	d.ids[clean(destination)] = e.ID
 	delete(d.ids, e.Path)
 	d.touch(clean(destination))
+
 	return nil
 }
 
@@ -290,10 +345,13 @@ func (d *Drive) Move(_ context.Context, e port.Entry, destination string) error 
 func (d *Drive) Delete(_ context.Context, e port.Entry, _ bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if err := d.call("delete", e.Path); err != nil {
 		return err
 	}
+
 	delete(d.Files, e.Path)
+
 	return nil
 }
 
@@ -301,6 +359,7 @@ func (d *Drive) Delete(_ context.Context, e port.Entry, _ bool) error {
 func (d *Drive) Trash(context.Context) ([]port.Entry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return []port.Entry{}, d.call("trash", "")
 }
 
@@ -308,6 +367,7 @@ func (d *Drive) Trash(context.Context) ([]port.Entry, error) {
 func (d *Drive) EmptyTrash(context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.call("empty", "")
 }
 
@@ -315,6 +375,7 @@ func (d *Drive) EmptyTrash(context.Context) error {
 func (d *Drive) Restore(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.call("restore", id)
 }
 
@@ -322,5 +383,6 @@ func (d *Drive) Restore(_ context.Context, id string) error {
 func (d *Drive) Info(context.Context) (port.AccountInfo, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return port.AccountInfo{Used: driveUsed, Total: driveCapacity}, d.call("info", "")
 }

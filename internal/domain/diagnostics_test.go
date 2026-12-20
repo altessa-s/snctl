@@ -6,6 +6,8 @@ package domain
 
 import "testing"
 
+// TestMaskDiagnostic pins that MaskDiagnostic keeps the fixed explanation line and replaces a line carrying a
+// token, password, cookie, bearer header, signature, query string or request body with [redacted].
 func TestMaskDiagnostic(t *testing.T) {
 	for _, secret := range []string{"token=secret", "Password: secret", "Cookie: sid=secret", "Authorization: Bearer secret", "signature=secret", "https://host/?secret", "request body: secret", "request_body=secret"} {
 		if got := MaskDiagnostic("fixed explanation\n" + secret); got != "fixed explanation\n[redacted]" {

@@ -11,6 +11,9 @@ import (
 	"os/exec"
 )
 
+// prepareInterrupt does nothing on Unix. The Windows version puts the child in its own process group so that a
+// console break reaches only it.
 func prepareInterrupt(*exec.Cmd) {}
 
+// interruptProcess sends p an interrupt signal.
 func interruptProcess(p *os.Process) error { return p.Signal(os.Interrupt) }

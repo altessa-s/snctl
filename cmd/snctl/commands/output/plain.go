@@ -19,21 +19,28 @@ type PlainRenderer struct{}
 // Render implements [Renderer].
 func (PlainRenderer) Render(w io.Writer, r Result, _ Style) error {
 	var b strings.Builder
+
 	if r.PlainDoc != nil {
 		r.Doc = r.PlainDoc
 	}
+
 	for _, block := range r.Doc {
 		var part strings.Builder
 		plainBlock(&part, block)
+
 		if part.Len() == 0 {
 			continue
 		}
+
 		if b.Len() > 0 {
 			b.WriteByte('\n')
 		}
+
 		b.WriteString(part.String())
 	}
+
 	_, err := io.WriteString(w, b.String())
+
 	return err
 }
 
@@ -42,17 +49,22 @@ func (PlainRenderer) Stream(w io.Writer, _ []Column, _ Style) (Emitter, error) {
 	return plainStream{w: w}, nil
 }
 
+// plainStream writes each row as a plain line.
 type plainStream struct{ w io.Writer }
 
+// Row writes r as one plain line.
 func (p plainStream) Row(r Row) error {
 	var b strings.Builder
 	plainCells(&b, r.Cells)
 	_, err := io.WriteString(p.w, b.String())
+
 	return err
 }
 
+// End does nothing.
 func (plainStream) End(any) error { return nil }
 
+// plainBlock writes block as plain text.
 func plainBlock(b *strings.Builder, block Block) {
 	switch v := block.(type) {
 	case Table:
@@ -70,12 +82,14 @@ func plainBlock(b *strings.Builder, block Block) {
 		plainNodes(b, v.Nodes, 0)
 	case Body:
 		b.WriteString(v.Text)
+
 		if v.Text != "" && !strings.HasSuffix(v.Text, "\n") {
 			b.WriteByte('\n')
 		}
 	}
 }
 
+// plainNodes writes nodes as plain text, indented by depth.
 func plainNodes(b *strings.Builder, nodes []Node, depth int) {
 	for _, n := range nodes {
 		b.WriteString(strings.Repeat("  ", depth))
@@ -84,13 +98,16 @@ func plainNodes(b *strings.Builder, nodes []Node, depth int) {
 	}
 }
 
+// plainCells writes cells as plain text.
 func plainCells(b *strings.Builder, cells []Cell) {
 	for i, c := range cells {
 		if i > 0 {
 			b.WriteByte('\t')
 		}
+
 		b.WriteString(PlainValue(c))
 	}
+
 	b.WriteByte('\n')
 }
 
@@ -105,6 +122,7 @@ func PlainValue(c Cell) string {
 	if c.Empty() {
 		return "-"
 	}
+
 	switch c.Kind {
 	case KindSize, KindCount:
 		return strconv.FormatInt(c.Int, 10)

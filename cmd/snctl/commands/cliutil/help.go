@@ -13,6 +13,7 @@ func GroupReadWrite(cmd *cobra.Command, readers ...string) {
 		&cobra.Group{ID: GroupRead, Title: TitleRead},
 		&cobra.Group{ID: GroupWrite, Title: TitleWrite},
 	)
+
 	for _, child := range cmd.Commands() {
 		child.GroupID = GroupWrite
 		for _, name := range readers {

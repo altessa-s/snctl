@@ -18,8 +18,11 @@ import (
 // GroupID groups configuration commands in root help.
 const GroupID = cliutil.GroupAccount
 const (
-	keyProfile    = "profile"
-	keyBackend    = "backend"
+	// keyProfile is the output key for a profile name.
+	keyProfile = "profile"
+	// keyBackend is the output key for the secrets backend.
+	keyBackend = "backend"
+	// keyConfigFile is the output key for the config file path.
 	keyConfigFile = "config_file"
 )
 
@@ -28,10 +31,12 @@ func Commands(env *cliutil.Env) []*cobra.Command {
 	return []*cobra.Command{newProfile(env), newSecrets(env)}
 }
 
+// profiles returns the profile service for the command.
 func profiles(cmd *cobra.Command, env *cliutil.Env) (port.Profiles, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Profiles { return s.Profiles })
 }
 
+// newProfile returns the profile command group.
 func newProfile(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{Use: "profile",
 		Short: "List, describe, add and remove local profiles", GroupID: GroupID,
@@ -53,10 +58,12 @@ secrets are printed.`,
 			if err != nil {
 				return err
 			}
+
 			ps, err := svc.List(cmd.Context())
 			if err != nil {
 				return err
 			}
+
 			table := output.Table{Columns: []output.Column{{Title: "name"},
 				{Title: "endpoint"},
 				{Title: keyBackend},
@@ -73,9 +80,11 @@ secrets are printed.`,
 					cliutil.BudgetCell(p.CacheBudget),
 					output.Text(p.CacheBudgetSource)})
 			}
+
 			if ps == nil {
 				ps = []port.ProfileSettings{}
 			}
+
 			return env.Emit(cmd, output.Result{JSON: ps, Doc: output.Doc{table}})
 		}})
 	cmd.AddCommand(&cobra.Command{Use: "info [name]",
@@ -90,17 +99,22 @@ usage; it does not read or print secret values and makes no cloud request.`,
 			if err != nil {
 				return err
 			}
+
 			var name string
 			if len(args) > 0 {
 				name = args[0]
 			}
+
 			p, err := svc.Info(cmd.Context(), name)
 			if err != nil {
 				return err
 			}
+
 			return env.Emit(cmd, profileResult(p))
 		}})
+
 	var endpoint, backend string
+
 	add := &cobra.Command{Use: "add <name>",
 		Short: "Save a cloud profile; use login to authenticate",
 		Long: `Save a named local profile for the official cloud or a private HTTP(S)
@@ -114,16 +128,20 @@ This saves settings only: login authenticates it.`,
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Add profile %q?", args[0])); err != nil {
 				return err
 			}
+
 			if err = svc.Add(cmd.Context(), args[0], endpoint, backend); err != nil {
 				return err
 			}
+
 			p, err := svc.Info(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
+
 			return env.Emit(cmd, profileResult(p))
 		}}
 	add.Flags().StringVar(&endpoint, "endpoint", "official", "official or a private cloud HTTP(S) URL")
@@ -141,19 +159,24 @@ Standard output names the removed profile.`,
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Remove profile %q and its secrets?", args[0])); err != nil {
 				return err
 			}
+
 			if err = svc.Remove(cmd.Context(), args[0]); err != nil {
 				return err
 			}
+
 			return env.Emit(cmd, output.Result{JSON: struct {
 				Name string `json:"removed"`
 			}{args[0]}, Doc: output.Doc{output.Body{Text: "removed " + args[0]}}})
 		}})
+
 	return cmd
 }
 
+// profileResult converts profile settings into an output result.
 func profileResult(p port.ProfileSettings) output.Result {
 	return output.Result{JSON: p, Doc: output.Doc{output.Record{Fields: []output.Field{
 		{Key: "name", Value: output.Text(p.Name)}, {Key: "endpoint", Value: output.Text(p.Endpoint)},

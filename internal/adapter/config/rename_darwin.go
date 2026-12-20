@@ -20,5 +20,6 @@ func renameNoReplace(from, to string) error {
 	if errors.Is(err, unix.EEXIST) {
 		return fs.ErrExist
 	}
+
 	return pathErr(from, err)
 }

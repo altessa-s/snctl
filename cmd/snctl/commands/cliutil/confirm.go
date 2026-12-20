@@ -26,15 +26,19 @@ func Confirm(cmd *cobra.Command, env *Env, question string) error {
 	if Yes(cmd) {
 		return nil
 	}
+
 	if !env.Streams.IsTerminal {
 		return Usagef("%s: %s pass --yes to confirm", cmd.CommandPath(), question)
 	}
+
 	_, _ = fmt.Fprintf(env.Streams.Err, "%s [y/N] ", question) //nolint:errcheck // a prompt
 	sc := bufio.NewScanner(env.Streams.In)
 	sc.Buffer(make([]byte, 0, maxAnswer), maxAnswer)
+
 	if !sc.Scan() {
 		return ErrDeclined
 	}
+
 	switch strings.ToLower(strings.TrimSpace(sc.Text())) {
 	case "y", "yes":
 		return nil

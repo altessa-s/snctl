@@ -16,12 +16,16 @@ import (
 	snrender "github.com/altessa-s/snrender-go"
 )
 
+// TestNotebookOpenErrorClasses pins that Render of garbage is ErrNotebookContent, and that notebookRenderError makes
+// only the content parse statuses ErrNotebookContent while every open failure is ErrNotebook.
 func TestNotebookOpenErrorClasses(t *testing.T) {
 	r := Renderer{}
+
 	_, err := r.Render(t.Context(), []byte("garbage"), nil, port.RenderOptions{}, io.Discard)
 	if !errors.Is(err, port.ErrNotebookContent) || !errors.Is(err, port.ErrNotebook) || !errors.Is(err, snrender.ErrUnsupportedFormat) {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		cause   error
 		content bool
@@ -35,20 +39,25 @@ func TestNotebookOpenErrorClasses(t *testing.T) {
 	}
 }
 
+// TestOverlayCapabilityAndOptionErrors pins that an unsupported source kind or an exceeded source limit is returned
+// as the library error and never as a notebook error, and that an out-of-range overlay page is port.ErrOptions.
 func TestOverlayCapabilityAndOptionErrors(t *testing.T) {
 	mark, err := os.ReadFile("../../../testdata/overlay/Report.pdf.mark")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	pdf, err := os.ReadFile("../../../testdata/overlay/Report.pdf")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	n, err := snrender.Open(mark)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer n.Close()
+
 	for _, tc := range []struct {
 		opts snrender.OverlayOptions
 		want error
@@ -61,6 +70,7 @@ func TestOverlayCapabilityAndOptionErrors(t *testing.T) {
 			t.Errorf("overlay: %v", err)
 		}
 	}
+
 	_, err = (Renderer{}).Render(t.Context(), mark, pdf, port.RenderOptions{Format: "png", Page: 999}, io.Discard)
 	if !errors.Is(err, snrender.ErrInvalidArgument) || !errors.Is(err, port.ErrOptions) || errors.Is(err, port.ErrNotebookContent) {
 		t.Fatal(err)

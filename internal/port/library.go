@@ -139,7 +139,7 @@ const (
 	StatusExists     = "exists"
 	StatusFailed     = "failed"
 	StatusCreated    = "created"
-	// The statuses of a dry run: what would happen.
+	// StatusUpload, StatusReplace and StatusCreate are the statuses of a dry run: what would happen.
 	StatusUpload  = "upload"
 	StatusReplace = "replace"
 	StatusCreate  = "create"

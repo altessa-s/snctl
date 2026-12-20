@@ -18,8 +18,10 @@ func Read(path string) ([]os.DirEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if !info.IsDir() {
 		return nil, &fs.PathError{Op: "readdir", Path: path, Err: fs.ErrInvalid}
 	}
+
 	return os.ReadDir(path)
 }

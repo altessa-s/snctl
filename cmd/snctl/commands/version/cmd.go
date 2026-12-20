@@ -17,6 +17,7 @@ import (
 // New returns version with optional full build metadata.
 func New(env *cliutil.Env) *cobra.Command {
 	var full bool
+
 	cmd := &cobra.Command{Use: "version",
 		Short: "Display version information",
 		Long: `Print the version on standard output without constructing services or
@@ -31,6 +32,7 @@ binary. --json writes the same information for a script.`,
 					Version string `json:"version"`
 				}{appinfo.Version}, Doc: output.Doc{output.Body{Text: appinfo.Version}}})
 			}
+
 			v := struct {
 				Version   string `json:"version"`
 				BuildTime string `json:"build_time"`
@@ -40,6 +42,7 @@ binary. --json writes the same information for a script.`,
 				Rendering bool   `json:"render"`
 				Reading   bool   `json:"notes"`
 			}{appinfo.Version, appinfo.BuildTime, appinfo.Commit, appinfo.BuildGoVersion(), appinfo.BuildPlatform(), rendering, reading}
+
 			return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 
 				{Key: "version", Value: output.Text(v.Version)}, {Key: "build_time", Value: output.Text(v.BuildTime)},
@@ -48,12 +51,15 @@ binary. --json writes the same information for a script.`,
 			}}}})
 		}}
 	cmd.Flags().BoolVarP(&full, "full", "f", false, "include full build information")
+
 	return cmd
 }
 
+// yesNo returns "yes" when on is set and "no" otherwise.
 func yesNo(on bool) string {
 	if on {
 		return "yes"
 	}
+
 	return "no"
 }

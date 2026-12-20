@@ -195,10 +195,17 @@ type Body struct {
 	Text string
 }
 
-func (Table) block()  {}
+// block marks Table as a block.
+func (Table) block() {}
+
+// block marks Record as a block.
 func (Record) block() {}
-func (Tree) block()   {}
-func (Body) block()   {}
+
+// block marks Tree as a block.
+func (Tree) block() {}
+
+// block marks Body as a block.
+func (Body) block() {}
 
 // Doc is an answer as blocks, in order.
 type Doc []Block

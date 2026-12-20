@@ -31,6 +31,7 @@ func (Reader) Parse(data []byte) (port.Notebook, error) {
 	if err != nil {
 		return port.Notebook{}, notebookParseError(err)
 	}
+
 	out := port.Notebook{Kind: n.Kind.String(), Version: n.FormatVersion, Device: n.EquipmentRaw,
 		Links: len(n.Links), Keywords: len(n.Keywords), SkippedPages: n.SkippedPages,
 		Pages: []port.NotePage{}, Titles: []port.NoteTitle{}, Highlights: []port.NoteHighlight{},
@@ -42,28 +43,37 @@ func (Reader) Parse(data []byte) (port.Notebook, error) {
 		for _, l := range p.Layers {
 			v.Layers = append(v.Layers, l.Name.Key())
 		}
+
 		for _, t := range p.TextBoxes {
 			v.Text = append(v.Text, t.Text)
 		}
+
 		if p.Recognition != nil {
 			v.Recognition = p.Recognition.Text
 		}
+
 		out.Pages = append(out.Pages, v)
 	}
+
 	for _, t := range n.Titles {
 		// Titles are normally bitmap regions. A missing textual label must not be invented as handwriting.
 		label, _ := t.Metadata.Get("TITLE")
 		out.Titles = append(out.Titles, port.NoteTitle{Page: int(t.PageNumber), Level: int(t.Level), Text: label})
 	}
+
 	for _, h := range n.Highlights {
 		out.Highlights = append(out.Highlights, port.NoteHighlight{Page: int(h.PageNumber), Color: h.ColorType,
 			Comment: h.Comment, Rects: rects(h.Rects), DocumentRects: rects(h.DocumentRects)})
 	}
+
 	return out, nil
 }
 
+// notebookParseError wraps err in port.ErrNotebook, or in port.ErrNotebookContent when the parser status shows
+// damaged or unsupported content, so that the mirror can skip that input revision on a later pass.
 func notebookParseError(err error) error {
 	class := port.ErrNotebook
+
 	if failure, ok := errors.AsType[*snnote.Error](err); ok {
 		switch failure.Status {
 		case snnote.StatusOK, snnote.StatusInvalidArgument, snnote.StatusOutOfMemory:
@@ -78,22 +88,30 @@ func notebookParseError(err error) error {
 			}
 		}
 	}
+
 	return fmt.Errorf("%w: %w", class, err)
 }
 
+// value returns the string s points to, or "" when s is nil.
 func value(s *string) string {
 	if s == nil {
 		return ""
 	}
+
 	return *s
 }
+
+// metadata copies the key and value of each metadata entry of m into port entries, in order.
 func metadata(m snnote.Metadata) []port.MetadataEntry {
 	out := make([]port.MetadataEntry, len(m.Entries))
 	for i, e := range m.Entries {
 		out[i] = port.MetadataEntry{Key: e.Key, Value: e.Value}
 	}
+
 	return out
 }
+
+// rects copies each rectangle of rs into a port rectangle. A nil rectangle stays nil.
 func rects(rs []*snnote.Rect) []*port.Rect {
 	out := make([]*port.Rect, len(rs))
 	for i, r := range rs {
@@ -101,5 +119,6 @@ func rects(rs []*snnote.Rect) []*port.Rect {
 			out[i] = &port.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height}
 		}
 	}
+
 	return out
 }

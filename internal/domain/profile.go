@@ -23,10 +23,12 @@ func Endpoint(value string) (string, error) {
 	if value == "" || value == OfficialEndpoint {
 		return OfficialEndpoint, nil
 	}
+
 	u, err := url.Parse(value)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") ||
 		u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
 		return "", ErrEndpoint
 	}
+
 	return strings.TrimRight(u.String(), "/"), nil
 }

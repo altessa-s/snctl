@@ -17,11 +17,17 @@ import (
 // would use.
 func resolve(t *testing.T, streams Streams, args ...string) (Output, error) {
 	t.Helper()
+
 	env := NewEnv(streams, Fixed(Services{}))
-	var got Output
-	var err error
+
+	var (
+		got Output
+		err error
+	)
+
 	root := &cobra.Command{Use: "snctl", SilenceErrors: true, SilenceUsage: true}
 	AddPersistentFlags(root, env)
+
 	child := &cobra.Command{Use: "x", RunE: func(cmd *cobra.Command, _ []string) error {
 		got, err = env.Output(cmd)
 		return nil
@@ -29,19 +35,26 @@ func resolve(t *testing.T, streams Streams, args ...string) (Output, error) {
 	root.AddCommand(child)
 	root.SetOut(&bytes.Buffer{})
 	root.SetArgs(append([]string{"x"}, args...))
+
 	if runErr := root.Execute(); runErr != nil {
 		return Output{}, runErr
 	}
+
 	return got, err
 }
 
+// envOf returns a Getenv function that reads from m instead of the process environment.
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
+// TestOutputPrecedence table-tests which format, color and width a terminal, a pipe, --format, --json and the
+// environment yield, expecting the flag to beat the environment and the environment to beat the terminal.
 func TestOutputPrecedence(t *testing.T) {
 	t.Parallel()
+
 	tty := Streams{OutTerminal: true, OutColor: true, Width: 80, Getenv: envOf(nil)}
 	pipe := Streams{Getenv: envOf(nil)}
 	withEnv := func(s Streams, m map[string]string) Streams { s.Getenv = envOf(m); return s }
+
 	tests := []struct {
 		name    string
 		streams Streams
@@ -68,6 +81,7 @@ func TestOutputPrecedence(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+
 			got, err := resolve(t, tc.streams, tc.args...)
 			if err != nil || got.Format != tc.format || got.Style.Color != tc.color || got.Style.Width != tc.width {
 				t.Fatalf("%+v %v", got, err)
@@ -76,8 +90,11 @@ func TestOutputPrecedence(t *testing.T) {
 	}
 }
 
+// TestOutputRefusals expects an unknown --format, --json combined with another --format, an unknown SNCTL_FORMAT and
+// an unknown --color to be rejected as usage errors.
 func TestOutputRefusals(t *testing.T) {
 	t.Parallel()
+
 	pipe := Streams{Getenv: envOf(nil)}
 	for name, tc := range map[string]struct {
 		streams Streams
@@ -90,6 +107,7 @@ func TestOutputRefusals(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			if _, err := resolve(t, tc.streams, tc.args...); ExitCode(err) != CodeUsage {
 				t.Fatalf("%v", err)
 			}
@@ -97,16 +115,23 @@ func TestOutputRefusals(t *testing.T) {
 	}
 }
 
+// TestEmitAndStream expects Emit to print a text result, a stream with no rows to print nothing in text mode and "[]"
+// with --json, and the JSON flag to be reported by Env.JSON.
 func TestEmitAndStream(t *testing.T) {
 	t.Parallel()
+
 	env := NewEnv(Streams{Getenv: envOf(nil)}, Fixed(Services{}))
+
 	var out bytes.Buffer
+
 	root := &cobra.Command{Use: "snctl"}
 	AddPersistentFlags(root, env)
 	root.SetOut(&out)
+
 	if err := env.Emit(root, output.Result{JSON: 1, Doc: output.Doc{output.Body{Text: "one"}}}); err != nil || out.String() != "one\n" {
 		t.Fatalf("%q %v", out.String(), err)
 	}
+
 	out.Reset()
 	// A stream with no rows and no final value prints nothing, not even a
 	// header.
@@ -114,13 +139,16 @@ func TestEmitAndStream(t *testing.T) {
 	if err := s.End(nil); err != nil || out.Len() != 0 {
 		t.Fatalf("%q %v", out.String(), err)
 	}
+
 	if err := root.ParseFlags([]string{"--json"}); err != nil {
 		t.Fatal(err)
 	}
+
 	s = env.Stream(root, []output.Column{{Title: "a"}})
 	if err := s.End([]int{}); err != nil || out.String() != "[]\n" {
 		t.Fatalf("%q %v", out.String(), err)
 	}
+
 	if !env.JSON(root) {
 		t.Fatal("--json is not json")
 	}

@@ -81,25 +81,31 @@ type execRunner struct {
 	environ func() []string
 }
 
+// Run runs argv with env and stdin, writes its output to out and returns its exit code.
 func (r execRunner) Run(ctx context.Context, argv, env []string, stdin []byte, out io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- the user's own command, run as argv without a shell
+
 	inherited := os.Environ
 	if r.environ != nil {
 		inherited = r.environ
 	}
+
 	cmd.Env = childEnv(inherited(), env, runtime.GOOS == "windows")
 	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = waitDelay
+
 	err := runCommand(cmd)
 	if cmd.ProcessState == nil {
 		// The process never started: a program that is not there or may
 		// not run. There is no exit status; the error says why.
 		return -1, err
 	}
+
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && ctx.Err() == nil {
 		return exitErr.ExitCode(), nil
 	}
+
 	return cmd.ProcessState.ExitCode(), err
 }
 
@@ -111,18 +117,22 @@ func childEnv(base, set []string, fold bool) []string {
 		if fold {
 			return strings.ToUpper(k)
 		}
+
 		return k
 	}
+
 	replaced := make(map[string]bool, len(set))
 	for _, kv := range set {
 		replaced[norm(envKey(kv))] = true
 	}
+
 	out := make([]string, 0, len(base)+len(set))
 	for _, kv := range base {
 		if !replaced[norm(envKey(kv))] {
 			out = append(out, kv)
 		}
 	}
+
 	return append(out, set...)
 }
 
@@ -132,6 +142,7 @@ func envKey(kv string) string {
 	if i := strings.IndexByte(kv[min(1, len(kv)):], '='); i >= 0 {
 		return kv[:i+min(1, len(kv))]
 	}
+
 	return kv
 }
 
@@ -174,6 +185,7 @@ type dispatcher struct {
 	done    chan struct{}
 }
 
+// stampedEvent is a change together with the time it was received.
 type stampedEvent struct {
 	at time.Time
 	e  port.Change
@@ -193,23 +205,28 @@ func (b *batch) add(events ...stampedEvent) {
 		if event.e.Type != "connected" && b.contains(event.e) {
 			continue
 		}
+
 		b.events = append(b.events, event)
 	}
+
 	if over := len(b.events) - maxBatch; over > 0 {
 		b.events = append(b.events[:0], b.events[over:]...)
 		b.dropped += over
 	}
 }
 
+// contains reports whether the batch holds the change e.
 func (b *batch) contains(e port.Change) bool {
 	for _, prior := range b.events {
 		if prior.e == e {
 			return true
 		}
 	}
+
 	return false
 }
 
+// newDispatcher returns a dispatcher that runs the program of opts through r on batches of changes.
 func newDispatcher(opts execOptions, r runner, tree func(context.Context) (map[string]port.Entry, error),
 	errOut io.Writer, now func() time.Time) *dispatcher {
 	return &dispatcher{
@@ -224,15 +241,19 @@ func newDispatcher(opts execOptions, r runner, tree func(context.Context) (map[s
 func (d *dispatcher) add(e port.Change) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if d.closed {
 		return
 	}
+
 	d.pending.add(stampedEvent{at: d.now(), e: e})
+
 	if d.timer == nil {
 		d.timer = time.AfterFunc(d.opts.debounce, d.flush)
 	}
 }
 
+// flush runs the program for the pending batch.
 func (d *dispatcher) flush() {
 	d.mu.Lock()
 	d.flushLocked()
@@ -247,20 +268,25 @@ func (d *dispatcher) flushLocked() {
 		d.timer.Stop()
 		d.timer = nil
 	}
+
 	if len(d.pending.events) == 0 {
 		return
 	}
+
 	b := d.pending
+
 	d.pending = batch{}
 	if len(d.queue) < maxQueue {
 		d.queue = append(d.queue, b)
 		return
 	}
+
 	last := &d.queue[len(d.queue)-1]
 	last.dropped += b.dropped
 	last.add(b.events...)
 }
 
+// signal wakes the dispatcher so that it flushes the pending batch.
 func (d *dispatcher) signal() {
 	select {
 	case d.wake <- struct{}{}:
@@ -282,28 +308,36 @@ func (d *dispatcher) close() {
 // batches still waiting are dropped.
 func (d *dispatcher) work(ctx context.Context) {
 	defer close(d.done)
+
 	for {
 		d.mu.Lock()
 		if ctx.Err() != nil {
 			if n := len(d.queue); n > 0 {
 				cliutil.Notef(d.errOut, "exec: %d runs dropped at interrupt", n)
 			}
+
 			d.queue = nil
 			d.mu.Unlock()
+
 			return
 		}
+
 		if len(d.queue) == 0 {
 			closed := d.closed
 			d.mu.Unlock()
+
 			if closed {
 				return
 			}
+
 			select {
 			case <-d.wake:
 			case <-ctx.Done():
 			}
+
 			continue
 		}
+
 		b := d.queue[0]
 		d.queue = d.queue[1:]
 		d.mu.Unlock()
@@ -311,6 +345,7 @@ func (d *dispatcher) work(ctx context.Context) {
 	}
 }
 
+// suppressRepeats returns b without the events that repeat an earlier announcement.
 func (d *dispatcher) suppressRepeats(b batch) batch {
 	now := d.now()
 	for e, at := range d.acted {
@@ -318,21 +353,27 @@ func (d *dispatcher) suppressRepeats(b batch) batch {
 			delete(d.acted, e)
 		}
 	}
+
 	kept := b.events[:0]
 	for _, s := range b.events {
 		if _, repeat := d.acted[s.e]; !repeat {
 			kept = append(kept, s)
 		}
 	}
+
 	b.events = kept
+
 	return b
 }
 
+// remember records events so that later repeats can be recognized.
 func (d *dispatcher) remember(events []port.Change) {
 	if d.opts.repeatWindow == 0 {
 		return
 	}
+
 	now := d.now()
+
 	for _, e := range events {
 		if e.Type != "connected" {
 			d.acted[e] = now
@@ -347,17 +388,21 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	if len(b.events) == 0 && b.dropped == 0 {
 		return
 	}
+
 	var tree map[string]port.Entry
 	if d.tree != nil {
 		t, err := d.tree(ctx)
 		if err != nil {
 			cliutil.Notef(d.errOut, "exec: the library for the paths: %v", err)
+
 			if (d.opts.only != "" || d.opts.under != "") && b.dropped == 0 {
 				return
 			}
 		}
+
 		tree = t
 	}
+
 	if ctx.Err() != nil {
 		return
 	}
@@ -367,27 +412,34 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	if b.dropped > 0 {
 		cliutil.Notef(d.errOut, "exec: %d older events of this batch were dropped; the run gets the newest %d (SNCTL_DROPPED)", b.dropped, len(b.events))
 	}
+
 	events := make([]execEvent, 0, len(b.events))
+
 	var seen []port.Change
+
 	if !filtersBlind {
 		for _, s := range b.events {
 			seen = append(seen, s.e)
+
 			ev, ok := d.describe(tree, s)
 			if ok {
 				events = append(events, ev)
 			}
 		}
 	}
+
 	d.remember(seen)
 	// A batch that lost events always runs, even when no kept event passes
 	// the filters: the dropped count tells the program to rescan.
 	if len(events) == 0 && b.dropped == 0 {
 		return
 	}
+
 	var last execEvent
 	if len(events) > 0 {
 		last = events[len(events)-1]
 	}
+
 	env := []string{
 		"SNCTL_EVENT=" + last.Event,
 		"SNCTL_ID=" + last.ID,
@@ -399,22 +451,27 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 		"SNCTL_DROPPED=" + strconv.Itoa(b.dropped),
 		"SNCTL_PROFILE=" + d.opts.profile,
 	}
+
 	stdin, err := json.Marshal(execInput{Profile: d.opts.profile, Dropped: b.dropped, Events: events}, json.Deterministic(true))
 	if err != nil {
 		cliutil.Notef(d.errOut, "exec: %v", err)
 		return
 	}
+
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.opts.timeout)
 	defer cancel()
 	// Ctrl-C leaves the run its grace period, then ends it.
 	stop := context.AfterFunc(ctx, func() {
 		t := time.AfterFunc(d.opts.grace, cancel)
+
 		<-runCtx.Done()
 		t.Stop()
 	})
 	defer stop()
+
 	code, err := d.run.Run(runCtx, d.opts.argv, env, append(stdin, '\n'), d.errOut)
 	prog := d.opts.argv[0]
+
 	switch {
 	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
 		cliutil.Notef(d.errOut, "exec: %s timed out after %s and was stopped", prog, d.opts.timeout)
@@ -433,10 +490,12 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 // neither filter is set.
 func (d *dispatcher) describe(tree map[string]port.Entry, s stampedEvent) (execEvent, bool) {
 	e := s.e
+
 	event := e.Kind
 	if event == "" {
 		event = e.Type
 	}
+
 	ev := execEvent{Time: s.at.UTC().Format(time.RFC3339), Event: event, ID: e.ID}
 	if it, ok := tree[e.ID]; ok && e.Type == "files" {
 		ev.Name, ev.Path, ev.Kind = it.Name, path.Clean("/"+it.Path), onlyFile
@@ -444,6 +503,7 @@ func (d *dispatcher) describe(tree map[string]port.Entry, s stampedEvent) (execE
 			ev.Kind = onlyFolder
 		}
 	}
+
 	switch d.opts.only {
 	case onlyFolder:
 		if ev.Kind != onlyFolder {
@@ -454,12 +514,14 @@ func (d *dispatcher) describe(tree map[string]port.Entry, s stampedEvent) (execE
 			return ev, false
 		}
 	}
+
 	if u := strings.TrimSuffix(norm.NFC.String(d.opts.under), "/"); u != "" {
 		p := norm.NFC.String(ev.Path)
 		if p == "" || (p != u && !strings.HasPrefix(p, u+"/")) {
 			return ev, false
 		}
 	}
+
 	return ev, true
 }
 
@@ -469,8 +531,10 @@ type lockedWriter struct {
 	w  io.Writer
 }
 
+// Write writes p to the underlying writer under the lock.
 func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	return l.w.Write(p)
 }

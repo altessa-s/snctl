@@ -20,39 +20,50 @@ import (
 // anything is sent; a file of the same name is replaced only with Replace.
 func (s Service) Put(ctx context.Context, req port.PutRequest, o port.UploadOptions) (port.TransferReport, error) {
 	report := port.TransferReport{Items: []port.TransferItem{}, DryRun: o.DryRun}
+
 	stdin, err := s.checkPut(req)
 	if err != nil {
 		return report, err
 	}
+
 	cloud, err := s.view(ctx)
 	if err != nil {
 		return report, err
 	}
+
 	dest := clean(req.Destination)
+
 	folder, err := putFolder(ctx, cloud, dest, req.Folder || len(req.Sources) > 1 || req.Name != "", stdin)
 	if err != nil {
 		return report, err
 	}
+
 	var staged []string
 	defer func() {
 		for _, file := range staged {
 			_ = s.Disk.Remove(file)
 		}
 	}()
+
 	o.Jobs = 1
 	p := planner{s: s, ctx: ctx, cloud: cloud, known: map[string]bool{}, opts: o}
+
 	for _, src := range req.Sources {
 		local, name := src.Path, filepath.Base(src.Path)
 		if req.Name != "" {
 			name = req.Name
 		}
+
 		var n int64
+
 		if src.Path == "-" {
 			if local, err = s.Disk.Stage(src.Stdin); err != nil {
 				return report, err
 			}
+
 			staged = append(staged, local)
 		}
+
 		info, infoErr := s.Disk.Info(local)
 		switch {
 		case infoErr != nil:
@@ -62,15 +73,19 @@ func (s Service) Put(ctx context.Context, req port.PutRequest, o port.UploadOpti
 			p.other = append(p.other, port.TransferItem{Status: port.StatusFailed, Local: src.Path, Reason: "not a regular file"})
 			continue
 		}
+
 		n = info.Size
+
 		target := dest
 		if folder {
 			target = path.Join(dest, name)
 		}
+
 		if err = p.file(local, src.Path, target, n); err != nil {
 			return report, err
 		}
 	}
+
 	return s.carryOut(ctx, cloud, p, report, "uploads", true)
 }
 
@@ -78,11 +93,13 @@ func (s Service) Put(ctx context.Context, req port.PutRequest, o port.UploadOpti
 // it reads standard input.
 func (s Service) checkPut(req port.PutRequest) (bool, error) {
 	stdin := 0
+
 	for _, src := range req.Sources {
 		if src.Path == "-" {
 			stdin++
 		}
 	}
+
 	switch {
 	case len(req.Sources) == 0:
 		return false, fmt.Errorf("%w: put needs a file", port.ErrArgument)
@@ -93,6 +110,7 @@ func (s Service) checkPut(req port.PutRequest) (bool, error) {
 	case s.Disk == nil:
 		return false, errNoDisk
 	}
+
 	return stdin == 1, nil
 }
 
@@ -113,5 +131,6 @@ func putFolder(ctx context.Context, cloud port.Files, dest string, folder, stdin
 	case err != nil && !errors.Is(err, port.ErrNotFound):
 		return false, err
 	}
+
 	return folder, nil
 }

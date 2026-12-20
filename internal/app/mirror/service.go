@@ -61,19 +61,24 @@ func (a *Autostart) Log(ctx context.Context, lines int, follow bool, on func(str
 	if err != nil {
 		return err
 	}
+
 	for _, l := range tail {
 		on(l)
 	}
+
 	for follow && a.timer.Sleep(ctx, FollowPoll) == nil {
 		more, next, rerr := a.auto.ReadLogFrom(end)
 		if rerr != nil {
 			return rerr
 		}
+
 		end = next
+
 		for _, l := range more {
 			on(l)
 		}
 	}
+
 	return nil
 }
 

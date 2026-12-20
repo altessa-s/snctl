@@ -28,10 +28,13 @@ func Interrupt(
 ) (ctx context.Context, stop func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	done := make(chan struct{})
+
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
+
 		count := 0
+
 		for {
 			select {
 			case <-done:
@@ -39,21 +42,28 @@ func Interrupt(
 			case sig := <-sigs:
 				cause, code := ErrInterrupted, CodeInterrupted
 				notice := InterruptNotice
+
 				if sig == syscall.SIGTERM {
 					cause, code = ErrTerminated, CodeTerminated
 					notice = TerminateNotice
 				}
+
 				count++
 				if count == 1 {
 					_, _ = fmt.Fprintln(errOut, notice) //nolint:errcheck // a notice
+
 					cancel(cause)
+
 					continue
 				}
+
 				exit(code)
+
 				return
 			}
 		}
 	}()
+
 	return ctx, func() {
 		close(done)
 		<-finished

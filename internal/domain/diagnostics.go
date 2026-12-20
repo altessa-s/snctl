@@ -19,5 +19,6 @@ func MaskDiagnostic(text string) string {
 			}
 		}
 	}
+
 	return strings.Join(lines, "\n")
 }

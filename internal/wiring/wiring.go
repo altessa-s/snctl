@@ -76,7 +76,7 @@ type Services struct {
 	Check     check.Service
 }
 
-// The cloud capabilities share one client and one transport lifetime.
+// cloudServices holds the cloud capabilities, which share one client and one transport lifetime.
 type cloudServices struct {
 	Session port.CloudSession
 	Files   port.Files
@@ -91,25 +91,35 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 	if opts.Read == nil {
 		opts.Read = config.ReadFile
 	}
+
 	cfg, err := config.LoadFrom(opts.Env, opts.Profile, opts.Dirs, opts.Read)
 	if err != nil {
 		return Services{}, err
 	}
+
 	if opts.Offline != nil {
 		cfg.Offline = *opts.Offline
 	}
+
 	store := profileStore{opts: opts, cfg: cfg}
+
 	vaults, err := store.Vaults(cfg.Profile)
 	if err != nil {
 		return Services{}, err
 	}
+
 	client, err := cloud.New(vaults[0], cfg.Endpoint, opts.Env["SNCTL_SOCKET_URL"], opts.Log)
 	if err != nil {
 		return Services{}, err
 	}
+
 	client.SetSyncLockState(localfs.SyncLockState{Path: filepath.Join(cfg.ConfigDir, "sync-lock")})
-	var diskCache port.FileCache
-	var cacheFailure error
+
+	var (
+		diskCache    port.FileCache
+		cacheFailure error
+	)
+
 	if !opts.NoCache {
 		disk := cacheStore(cfg)
 		if !opts.Completion {
@@ -117,37 +127,49 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 				if cfg.Offline {
 					return Services{}, cacheErr
 				}
+
 				cacheFailure = cacheErr
 				staleCtx, cancel := context.WithCancel(ctx)
 				cancel()
+
 				_ = disk.Invalidate(staleCtx)
+
 				if opts.Log != nil {
 					_, _ = fmt.Fprintf(opts.Log, "cache unavailable: %v\n", cacheErr)
 				}
 			}
 		}
+
 		diskCache = disk
 	}
+
 	ttl := cfg.TTL
 	if !opts.ReadOnly {
 		ttl = 0
 	}
+
 	clientCache := diskCache
 	if cacheFailure != nil {
 		clientCache = nil
 	}
+
 	client.SetCache(clientCache, cfg.Offline || opts.Completion, ttl, clock.Real().Now, opts.Warning)
 	client.SetSessionCache(diskCache)
+
 	completion, err := cloud.New(vaults[0], cfg.Endpoint, "", nil)
 	if err != nil {
 		return Services{}, err
 	}
+
 	completion.SetCache(diskCache, true, 0, clock.Real().Now, nil)
+
 	fetch := files.Service{Account: client, Cloud: client, Local: localfs.Files{}, Disk: localfs.Files{}, Lock: client}
+
 	var recognitionIndex port.RecognitionIndex
 	if clientCache != nil {
 		recognitionIndex, _ = clientCache.(port.RecognitionIndex)
 	}
+
 	noteService := notebooks.Service{Index: recognitionIndex, Fetch: fetch, Cloud: client, Files: localfs.Files{}, Reader: notes.Reader{},
 		Renderer: renderer.Renderer{}, Opener: opener.New()}
 	fetch.Recognition = noteService.BatchRecognition
@@ -156,6 +178,7 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 		Feed: client, Dirs: fswatch.New(), Timer: mirrorTimer{}, Lock: client, Profile: cfg.Profile,
 		LibraryVersions: notes.LibraryVersion + "/" + renderer.LibraryVersion,
 		Connections:     mirrorConnections{client: client, note: noteService}})
+
 	return Services{
 		Mirrors: mirror.NewService(mirrorConfig{writer: config.Writer{Path: cfg.ConfigFile, Read: opts.Read, Env: opts.Env}},
 			engines{opts: opts, profile: cfg.Profile, own: engine}, localfs.Files{}, localfs.Files{}, mirrorTimer{}),
@@ -181,68 +204,86 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 	}, nil
 }
 
+// profileStore implements the profile store over the config files, the cache directories and the keychain.
 type profileStore struct {
 	opts Options
 	cfg  config.Config
 }
 
+// config loads the configuration of the named profile from the options' environment and directories.
 func (p profileStore) config(name string) (config.Config, error) {
 	return config.LoadFrom(p.opts.Env, name, p.opts.Dirs, p.opts.Read)
 }
 
+// Names returns the sorted, de-duplicated profile names from the profile directories, the config table and the
+// caches that hold blobs or a confirmation time.
 func (p profileStore) Names() ([]string, error) {
 	dirs, err := config.ProfileDirs(p.cfg.ConfigRoot)
 	if err != nil {
 		return nil, err
 	}
+
 	names, err := config.TableProfiles(p.cfg.ConfigFile, p.opts.Read)
 	if err != nil {
 		return nil, err
 	}
+
 	if !p.opts.NoCache {
 		cacheNames, cacheErr := config.CacheProfiles(p.cfg.CacheDir)
 		if cacheErr != nil {
 			return nil, cacheErr
 		}
+
 		for _, name := range cacheNames {
 			cfg, err := p.config(name)
 			if err != nil {
 				return nil, err
 			}
+
 			status, err := cacheStore(cfg).Status()
 			if err != nil {
 				return nil, err
 			}
+
 			if status.Blobs > 0 || !status.Confirmed.IsZero() {
 				names = append(names, name)
 			}
 		}
 	}
+
 	names = append(names, dirs...)
 	slices.Sort(names)
+
 	return slices.Compact(names), nil
 }
 
+// Settings returns the named profile's settings, including cache usage. The profile exists if it has a directory,
+// a config table entry or cached data.
 func (p profileStore) Settings(name string) (port.ProfileSettings, error) {
 	cfg, err := p.config(name)
 	if err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	exists, err := config.DirExists(cfg.ConfigDir)
 	if err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	var status port.CacheStatus
+
 	if !p.opts.NoCache {
 		disk := cacheStore(cfg)
 		if cacheErr := disk.Reconcile(p.cacheContext()); cacheErr != nil {
 			return port.ProfileSettings{}, cacheErr
 		}
+
 		status, err = disk.Status()
 		if err != nil {
 			return port.ProfileSettings{}, err
 		}
 	}
+
 	return port.ProfileSettings{CacheBytes: status.Bytes, CacheBudget: cfg.Budget.Bytes, CacheBudgetSource: cfg.Budget.Source, Name: cfg.Profile,
 		Endpoint:      cfg.Endpoint,
 		Backend:       port.SecretsBackend(cfg.Secrets),
@@ -254,118 +295,149 @@ func (p profileStore) Settings(name string) (port.ProfileSettings, error) {
 		Exists:        exists || cfg.ProfileTable || status.Blobs > 0 || !status.Confirmed.IsZero()}, nil
 }
 
+// Add adds a profile with the endpoint and secrets backend.
 func (p profileStore) Add(name, endpoint, backend string) error {
 	return (config.Writer{Path: p.cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).AddProfile(name, endpoint, backend)
 }
 
+// Vaults returns the file and keychain secret vaults of the named profile, the configured backend first.
 func (p profileStore) Vaults(name string) ([]port.SecretVault, error) {
 	cfg, err := p.config(name)
 	if err != nil {
 		return nil, err
 	}
+
 	service := cfg.KeychainService
 	if service == "" {
 		service = keychain.DefaultService
 	}
+
 	key := keychain.New(service, cfg.Profile)
 	if p.opts.Keychain != nil {
 		key = keychain.NewWith(p.opts.Keychain, service, cfg.Profile)
 	}
+
 	file := secretfile.New(cfg.TokenPath)
+
 	f, k := vault.New(file, port.SecretsFile, file.Path()), vault.New(key, port.SecretsKeychain, key.Location())
 	if cfg.Secrets == config.BackendKeychain {
 		return []port.SecretVault{k, f}, nil
 	}
+
 	return []port.SecretVault{f, k}, nil
 }
 
+// Remove clears the profile's cache, deletes the files snctl keeps in its directory and drops its config entry.
 func (p profileStore) Remove(name string) error {
 	cfg, err := p.config(name)
 	if err != nil {
 		return err
 	}
+
 	if !p.opts.NoCache {
 		if clearErr := cacheStore(cfg).Clear(p.cacheContext()); clearErr != nil {
 			return clearErr
 		}
 	}
+
 	if _, _, err = config.RemoveProfileDir(cfg); err != nil {
 		return err
 	}
+
 	_, err = (config.Writer{Path: cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).RemoveProfile(name)
+
 	return err
 }
 
+// cacheStore returns the cache store for cfg.
 func cacheStore(cfg config.Config) *cache.Store {
 	return &cache.Store{Dir: filepath.Join(cfg.CacheDir, cfg.Profile), Profile: cfg.Profile,
 		Budget: cfg.Budget.Bytes, Source: cfg.Budget.Source, Now: clock.Real().Now}
 }
 
+// cacheAdmin manages the caches of the profiles.
 type cacheAdmin struct{ store profileStore }
 
+// caches returns the cache stores of the current profile, or of every profile when all is set.
 func (a cacheAdmin) caches(ctx context.Context, all bool) ([]*cache.Store, error) {
 	if a.store.opts.NoCache {
 		return nil, fmt.Errorf("cache access is disabled by --no-cache")
 	}
+
 	names := []string{a.store.cfg.Profile}
 	if all {
 		others, err := a.store.Names()
 		if err != nil {
 			return nil, err
 		}
+
 		names = append(names, others...)
 		slices.Sort(names)
 		names = slices.Compact(names)
 	}
+
 	out := make([]*cache.Store, 0, len(names))
 	for _, name := range names {
 		cfg, err := a.store.config(name)
 		if err != nil {
 			return nil, err
 		}
+
 		disk := cacheStore(cfg)
 		if err := disk.Reconcile(ctx); err != nil {
 			return nil, err
 		}
+
 		out = append(out, disk)
 	}
+
 	return out, nil
 }
 
+// Status returns the status of the caches.
 func (a cacheAdmin) Status(ctx context.Context, all bool) ([]port.CacheStatus, error) {
 	stores, err := a.caches(ctx, all)
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]port.CacheStatus, 0, len(stores))
 	for _, disk := range stores {
 		status, err := disk.Status()
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, status)
 	}
+
 	return out, nil
 }
 
+// Clear clears the caches and returns the names of the profiles cleared.
 func (a cacheAdmin) Clear(ctx context.Context, all bool) ([]string, error) {
 	stores, err := a.caches(ctx, all)
 	if err != nil {
 		return nil, err
 	}
+
 	names := make([]string, 0, len(stores))
 	for _, disk := range stores {
 		if err := disk.Clear(ctx); err != nil {
 			return names, err
 		}
+
 		names = append(names, disk.Profile)
 	}
+
 	return names, nil
 }
 
+// cacheContext returns the context for cache operations.
 func (p profileStore) cacheContext() context.Context {
 	if p.opts.Context != nil {
 		return p.opts.Context
 	}
+
 	return context.Background()
 }

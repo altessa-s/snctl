@@ -44,16 +44,20 @@ type Options struct {
 // commands build returns, with svc behind them.
 func Exec(t testing.TB, svc cliutil.Services, opts Options, build func(env *cliutil.Env) []*cobra.Command, args ...string) Result {
 	t.Helper()
+
 	var out, errOut bytes.Buffer
+
 	streams := cliutil.Streams{
 		In: strings.NewReader(opts.Stdin), Out: &out, Err: &errOut, IsTerminal: opts.Terminal,
 		OutTerminal: opts.OutTerminal, OutColor: opts.OutTerminal, Width: opts.Width,
 		Getenv: func(key string) string { return opts.Env[key] },
 	}
+
 	factory := opts.Factory
 	if factory == nil {
 		factory = cliutil.Fixed(svc)
 	}
+
 	env := cliutil.NewEnv(streams, factory)
 	root := &cobra.Command{Use: "snctl", SilenceUsage: true, SilenceErrors: true}
 	root.SetIn(streams.In)
@@ -61,20 +65,26 @@ func Exec(t testing.TB, svc cliutil.Services, opts Options, build func(env *cliu
 	root.SetErr(&errOut)
 	root.SetFlagErrorFunc(cliutil.FlagError)
 	cliutil.AddPersistentFlags(root, env)
+
 	for _, c := range build(env) {
 		if c.GroupID != "" && !root.ContainsGroup(c.GroupID) {
 			root.AddGroup(&cobra.Group{ID: c.GroupID, Title: c.GroupID})
 		}
+
 		root.AddCommand(c)
 	}
+
 	root.SetArgs(args)
+
 	ctx := opts.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	err := cliutil.Interrupted(ctx, root.ExecuteContext(ctx))
 	if closeErr := env.Close(); err == nil {
 		err = closeErr
 	}
+
 	return Result{Out: out.String(), Err: errOut.String(), Code: cliutil.ExitCode(err), Error: err}
 }

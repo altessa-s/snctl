@@ -22,8 +22,11 @@ import (
 const GroupID = cliutil.GroupWrite
 
 const (
-	commandService   = "service"
-	commandInstall   = "install"
+	// commandService is the name of the service command.
+	commandService = "service"
+	// commandInstall is the name of the install command.
+	commandInstall = "install"
+	// commandUninstall is the name of the uninstall command.
 	commandUninstall = "uninstall"
 )
 
@@ -71,6 +74,7 @@ guard.`,
 		&cobra.Group{ID: cliutil.GroupWrite, Title: "Writing — saved mirrors are authorized; ad-hoc runs ask first:"},
 		&cobra.Group{ID: cliutil.GroupMixed, Title: "Service — install starts cloud writes; status and logs read:"},
 	)
+
 	for _, child := range cmd.Commands() {
 		switch child.Name() {
 		case "ls":
@@ -83,6 +87,7 @@ guard.`,
 			child.GroupID = cliutil.GroupMixed
 		}
 	}
+
 	return cmd
 }
 
@@ -101,10 +106,12 @@ type specView struct {
 	NoDelete bool   `json:"no_delete"`
 }
 
+// viewOf returns the output shape of a mirror specification.
 func viewOf(s port.MirrorSpec) specView {
 	return specView{Name: s.Name, Dir: s.Dir, Folder: s.Folder, Profile: s.Profile, PullNew: s.PullNew, NoDelete: s.NoDelete}
 }
 
+// specAnswer returns the output result for a mirror specification.
 func specAnswer(s port.MirrorSpec) output.Result {
 	return output.Fields(viewOf(s),
 		output.Field{Key: keyName, Value: output.Text(s.Name)},
@@ -121,11 +128,14 @@ func profileOf(s port.MirrorSpec) string {
 	if s.Profile == "" {
 		return "(the run's)"
 	}
+
 	return s.Profile
 }
 
+// newAdd returns the command that adds a mirror.
 func newAdd(env *cliutil.Env) *cobra.Command {
 	var spec port.MirrorSpec
+
 	cmd := &cobra.Command{
 		Use:   "add <name> <dir> <cloud-folder>",
 		Short: "Define a mirror in config.toml",
@@ -154,17 +164,22 @@ and the mirror stops following it.`,
 			if err != nil {
 				return err
 			}
+
 			dir, err := filepath.Abs(args[1])
 			if err != nil {
 				return err
 			}
+
 			spec.Name, spec.Dir, spec.Folder, spec.Profile = args[0], dir, args[2], selectedProfile(cmd, env)
+
 			added, err := m.Add(cmd.Context(), spec)
 			if err != nil {
 				return addErr(err)
 			}
+
 			cliutil.Notef(cmd.ErrOrStderr(), "snctl mirror run %s makes a pass (--dry-run first shows it); "+
 				"snctl mirror service install keeps every mirror in step", added.Name)
+
 			return env.Emit(cmd, specAnswer(added))
 		},
 	}
@@ -179,6 +194,7 @@ func addErr(err error) error {
 	if errors.Is(err, port.ErrMirrorSpec) || errors.Is(err, port.ErrMirrorExists) {
 		return cliutil.Usage(fmt.Errorf("mirror add: %w", err))
 	}
+
 	return fmt.Errorf("mirror add: %w", err)
 }
 
@@ -193,6 +209,7 @@ type stateView struct {
 	Error        string `json:"error"`
 }
 
+// newLs returns the command that lists mirrors.
 func newLs(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "ls",
@@ -211,15 +228,18 @@ nothing is mirrored.`,
 			if err != nil {
 				return err
 			}
+
 			states, err := m.List(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("mirror ls: %w", err)
 			}
+
 			return env.Emit(cmd, lsAnswer(states))
 		},
 	}
 }
 
+// lsAnswer returns the output result for the mirror states.
 func lsAnswer(states []port.MirrorState) output.Result {
 	t := output.Table{Columns: []output.Column{
 		{Title: "name", Role: output.RoleName},
@@ -232,6 +252,7 @@ func lsAnswer(states []port.MirrorState) output.Result {
 		{Title: "local changes", Role: output.RoleCount},
 		{Title: "state"},
 	}}
+
 	views := make([]stateView, 0, len(states))
 	for _, st := range states {
 		v := stateView{
@@ -239,6 +260,7 @@ func lsAnswer(states []port.MirrorState) output.Result {
 			LastError: st.LastError, Pending: st.Pending, LocalChanges: st.LocalChanges,
 		}
 		state := "ok"
+
 		switch {
 		case st.Err != nil:
 			v.Error, state = st.Err.Error(), st.Err.Error()
@@ -247,15 +269,18 @@ func lsAnswer(states []port.MirrorState) output.Result {
 		case st.LastError != "":
 			state = st.LastError
 		}
+
 		views = append(views, v)
 		t.Rows = append(t.Rows, []output.Cell{
 			output.Text(st.Spec.Name), output.Path(st.Spec.Dir), output.Path(st.Spec.Folder), output.Text(profileOf(st.Spec)),
 			output.Count(st.Tracked), output.Time(st.LastPass), output.Count(st.Pending), output.Count(st.LocalChanges), output.Text(state),
 		})
 	}
+
 	return output.Result{JSON: views, Doc: output.Doc{t}}
 }
 
+// newRm returns the command that removes a mirror.
 func newRm(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "rm <name>",
@@ -273,24 +298,31 @@ describes the removed definition; a reminder goes to standard error.`,
 			if err != nil {
 				return err
 			}
+
 			spec, err := m.Remove(cmd.Context(), args[0])
 			if errors.Is(err, port.ErrNoMirror) {
 				return cliutil.Usage(fmt.Errorf("mirror rm: %w", err))
 			}
+
 			if err != nil {
 				return fmt.Errorf("mirror rm: %w", err)
 			}
+
 			cliutil.Notef(cmd.ErrOrStderr(), "nothing was deleted: %s and the cloud folder %s stay as they are", spec.Dir, spec.Folder)
+
 			return env.Emit(cmd, specAnswer(spec))
 		},
 	}
 }
 
+// selectedProfile returns the profile selected for the command.
 func selectedProfile(cmd *cobra.Command, env *cliutil.Env) string { return env.SelectedProfile(cmd) }
 
+// stamp formats t for display.
 func stamp(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
+
 	return t.UTC().Format(time.RFC3339)
 }

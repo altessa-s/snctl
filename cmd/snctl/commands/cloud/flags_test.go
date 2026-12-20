@@ -14,6 +14,8 @@ import (
 	"github.com/altessa-s/snctl/internal/porttest"
 )
 
+// TestOrderedFlags expects the flags cell and the JSON flags of an entry to list R for recognized notebooks and H for
+// entries with a mark, in that order, and nothing for folders without a mark or non-notebooks.
 func TestOrderedFlags(t *testing.T) {
 	for _, tc := range []struct {
 		e       port.Entry
@@ -33,12 +35,15 @@ func TestOrderedFlags(t *testing.T) {
 		if got := flagsCell(tc.e).Text; got != tc.letters {
 			t.Fatal(got, tc)
 		}
+
 		if got := viewFile(tc.e).Flags; got == nil || !slices.Equal(got, tc.names) {
 			t.Fatal(got, tc)
 		}
 	}
 }
 
+// TestEveryFileFlagHasPredicate builds one entry that satisfies every predicate and fails for any file flag in the
+// vocabulary that no predicate matches, so a new flag cannot be added without a rule.
 func TestEveryFileFlagHasPredicate(t *testing.T) {
 	// This entry satisfies every current predicate. A new vocabulary entry must
 	// gain a predicate and a positive example here rather than silently disappear.
@@ -50,6 +55,9 @@ func TestEveryFileFlagHasPredicate(t *testing.T) {
 	}
 }
 
+// TestStatSidecarFoldersAndExistingMetadata table-tests statWithMark with a mark file, a folder of the same name, both,
+// and an entry that already carries a mark, and expects a mark only for a file sidecar or existing metadata and a
+// warning when both exist.
 func TestStatSidecarFoldersAndExistingMetadata(t *testing.T) {
 	mark := port.Entry{Path: "one/a.pdf.mark"}
 	for _, tc := range []struct {
@@ -69,7 +77,9 @@ func TestStatSidecarFoldersAndExistingMetadata(t *testing.T) {
 			if tc.existing {
 				doc.Mark = &mark
 			}
+
 			cloud := &porttest.Cloud{Entries: append([]port.Entry{doc}, tc.sidecars...)}
+
 			got, warning, err := statWithMark(t.Context(), cloud, doc.Path)
 			if err != nil || (got.Mark != nil) != tc.wantMark || (warning != "") != tc.warn {
 				t.Fatalf("statWithMark = (%+v, %q, %v)", got, warning, err)
@@ -78,12 +88,15 @@ func TestStatSidecarFoldersAndExistingMetadata(t *testing.T) {
 	}
 }
 
+// TestPlainHasNoFlagsField expects the plain listing and tree to keep the names, the requested IDs and the recognition
+// field but to print no flags field.
 func TestPlainHasNoFlagsField(t *testing.T) {
 	entries := []port.Entry{
 		{ID: "1", Name: "recognized.note", Recognition: new(true), Mark: &port.Entry{}},
 		{ID: "2", Name: "marked.pdf", Mark: &port.Entry{}},
 		{ID: "3", Name: "bare.pdf"},
 	}
+
 	for _, tc := range []struct {
 		name        string
 		ids         bool
@@ -100,6 +113,7 @@ func TestPlainHasNoFlagsField(t *testing.T) {
 			if err := (output.PlainRenderer{}).Render(&out, fileResult(entries, "", tc.ids, tc.recognition), output.Style{}); err != nil {
 				t.Fatal(err)
 			}
+
 			if out.String() != tc.want {
 				t.Fatalf("plain listing = %q, want %q (no flags field)", out.String(), tc.want)
 			}
@@ -112,6 +126,7 @@ func TestPlainHasNoFlagsField(t *testing.T) {
 		{ID: "2", Name: "recognized.note", Path: "folder/recognized.note", Recognition: new(true)},
 		{ID: "3", Name: "marked.pdf", Path: "folder/marked.pdf", Mark: &port.Entry{}},
 	}
+
 	for _, tc := range []struct {
 		name        string
 		ids         bool
@@ -125,10 +140,12 @@ func TestPlainHasNoFlagsField(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, plain := treeNodes(entries, "", tc.ids, tc.recognition)
+
 			var out bytes.Buffer
 			if err := (output.PlainRenderer{}).Render(&out, output.Result{PlainDoc: output.Doc{output.Tree{Nodes: plain}}}, output.Style{}); err != nil {
 				t.Fatal(err)
 			}
+
 			if out.String() != tc.want {
 				t.Fatalf("plain tree = %q, want %q (no flags field)", out.String(), tc.want)
 			}

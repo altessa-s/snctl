@@ -11,5 +11,6 @@ func BudgetCell(bytes int64) output.Cell {
 	if bytes == 0 {
 		return output.Text("unlimited")
 	}
+
 	return output.Size(bytes)
 }

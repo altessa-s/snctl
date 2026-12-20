@@ -39,10 +39,13 @@ func (r Renderer) Render(_ context.Context, _, _ []byte, o port.RenderOptions, w
 	if o.Progress != nil {
 		o.Progress(1, 1)
 	}
+
 	if r.Err != nil {
 		return 0, r.Err
 	}
+
 	_, err := io.WriteString(w, "%PDF-synthetic")
+
 	return r.Pages, err
 }
 
@@ -102,11 +105,13 @@ func (r Renderer) RenderPages(ctx context.Context, data []byte, o port.RenderOpt
 	if r.Err != nil {
 		return r.Err
 	}
+
 	for i := range r.Pages {
 		if err := write(i, func(w io.Writer) error { _, err := r.Render(ctx, data, nil, o, w); return err }); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 

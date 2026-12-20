@@ -17,6 +17,7 @@ func (c *Client) SetBodyObserver(observe func(context.Context, port.Entry, strin
 	c.observeBody = observe
 }
 
+// observe runs the installed body observer on the verified file of e and reports its result, false when none is set.
 func (c *Client) observe(ctx context.Context, e port.Entry, file string) bool {
 	return c.observeBody != nil && c.observeBody(ctx, e, file)
 }

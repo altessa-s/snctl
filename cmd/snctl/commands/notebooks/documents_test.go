@@ -19,6 +19,8 @@ import (
 	app "github.com/altessa-s/snctl/internal/app/notebooks"
 )
 
+// TestDocumentReadingOutput runs text and note on a PDF and an EPUB with a .mark file in each format and expects the
+// output to name the document and its mark, and, once the .mark file is removed, exit with code 1 and "has no annotations".
 func TestDocumentReadingOutput(t *testing.T) {
 	for _, ext := range []string{".pdf", ".epub"} {
 		for _, command := range []string{"text", "note"} {
@@ -26,15 +28,18 @@ func TestDocumentReadingOutput(t *testing.T) {
 				if format == "markdown" && command == "note" {
 					continue
 				}
+
 				t.Run(command+ext+"/"+format, func(t *testing.T) {
 					name := "Paper" + ext
 					query := filepath.Join("local", name)
 					disk := &porttest.NotebookFiles{Data: map[string][]byte{query: []byte("original"), query + ".mark": []byte("mark")}}
 					s := app.Service{Files: disk, Reader: porttest.NoteReader{Notebook: port.Notebook{Kind: "mark", Pages: []port.NotePage{{Number: 1, Text: []string{"annotation"}}}}}}
+
 					r := clitest.Exec(t, cliutil.Services{Notebooks: s}, clitest.Options{}, notebooks.Commands, command, query, "--format", format)
 					if r.Code != 0 || !strings.Contains(r.Out, name) || !strings.Contains(r.Out, name+".mark") {
 						t.Fatal(r)
 					}
+
 					if format == "json" {
 						var n struct {
 							Name string `json:"name"`
@@ -44,7 +49,9 @@ func TestDocumentReadingOutput(t *testing.T) {
 							t.Fatal(n, err)
 						}
 					}
+
 					delete(disk.Data, query+".mark")
+
 					r = clitest.Exec(t, cliutil.Services{Notebooks: s}, clitest.Options{}, notebooks.Commands, command, query)
 					if r.Code != 1 || !errors.Is(r.Error, port.ErrNotFound) || !strings.Contains(r.Error.Error(), "has no annotations") {
 						t.Fatal(r)

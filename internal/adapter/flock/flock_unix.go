@@ -19,6 +19,7 @@ func TryLock(f *os.File) (busy bool, err error) {
 	if err == unix.EWOULDBLOCK {
 		return true, nil
 	}
+
 	return false, err
 }
 

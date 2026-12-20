@@ -16,10 +16,12 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
+// secretsService returns the secrets service for the command.
 func secretsService(cmd *cobra.Command, env *cliutil.Env) (port.Secrets, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Secrets { return s.Secrets })
 }
 
+// newSecrets returns the secrets command group.
 func newSecrets(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "secrets",
@@ -45,9 +47,11 @@ func newSecrets(env *cliutil.Env) *cobra.Command {
 		SilenceUsage: true,
 	}
 	cmd.AddCommand(newSecretsStatus(env), newSecretsMigrate(env))
+
 	return cmd
 }
 
+// statusView is the output shape of the secrets status.
 type statusView struct {
 	Profile    string   `json:"profile"`
 	Backend    string   `json:"backend"`
@@ -57,6 +61,7 @@ type statusView struct {
 	Present    []string `json:"present"`
 }
 
+// newSecretsStatus returns the command that prints the secrets status.
 func newSecretsStatus(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
@@ -73,10 +78,12 @@ moving any tokens.`,
 			if err != nil {
 				return err
 			}
+
 			st, err := s.Status(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("secrets: %w", err)
 			}
+
 			v := statusView{
 				Profile: st.Profile, Backend: string(st.Backend), Location: st.Location,
 				Source: st.Source, ConfigFile: st.ConfigFile, Present: st.Present,
@@ -84,6 +91,7 @@ moving any tokens.`,
 			if v.Present == nil {
 				v.Present = []string{}
 			}
+
 			return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 				{Key: keyProfile, Value: output.Text(v.Profile)},
 				{Key: keyBackend, Value: output.Text(v.Backend)},
@@ -96,9 +104,13 @@ moving any tokens.`,
 	}
 }
 
+// newSecretsMigrate returns the command that moves secrets between backends.
 func newSecretsMigrate(env *cliutil.Env) *cobra.Command {
-	var to string
-	var opts port.MigrateOptions
+	var (
+		to   string
+		opts port.MigrateOptions
+	)
+
 	cmd := &cobra.Command{
 		Use:   "migrate --to file|keychain",
 		Short: "Move the profile's tokens to the file or the Keychain",
@@ -125,17 +137,21 @@ func newSecretsMigrate(env *cliutil.Env) *cobra.Command {
 			if target != port.SecretsFile && target != port.SecretsKeychain {
 				return cliutil.Usagef("%s: --to is file or keychain", cmd.CommandPath())
 			}
+
 			s, err := secretsService(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Move the profile's tokens to the %s?", to)); err != nil {
 				return err
 			}
+
 			m, err := s.Migrate(cmd.Context(), target, opts)
 			if err != nil {
 				return fmt.Errorf("secrets migrate: %w", err)
 			}
+
 			return printMigration(cmd, env, m)
 		},
 	}
@@ -143,9 +159,11 @@ func newSecretsMigrate(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Replace, "replace", false, "overwrite tokens the target already holds")
 	cmd.Flags().BoolVar(&opts.SetDefault, "set-default", false, "record the target as the profile's backend in config.toml")
 	_ = cmd.MarkFlagRequired("to") //nolint:errcheck // the flag exists
+
 	return cmd
 }
 
+// migrationView is the output shape of a secrets migration.
 type migrationView struct {
 	From        string   `json:"from"`
 	To          string   `json:"to"`
@@ -157,11 +175,13 @@ type migrationView struct {
 	Override    string   `json:"override,omitempty"`
 }
 
+// printMigration prints the outcome of a secrets migration.
 func printMigration(cmd *cobra.Command, env *cliutil.Env, m port.SecretsMigration) error {
 	v := migrationView{
 		From: string(m.From), To: string(m.To), Location: m.Location, Moved: m.Moved,
 		DefaultSet: m.DefaultSet, ConfigFile: m.ConfigFile, ConfigLines: m.ConfigLines, Override: m.Override,
 	}
+
 	err := env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 		{Key: "from", Value: output.Text(v.From)},
 		{Key: "to", Value: output.Text(v.To)},
@@ -173,10 +193,13 @@ func printMigration(cmd *cobra.Command, env *cliutil.Env, m port.SecretsMigratio
 	if err != nil || v.DefaultSet || env.JSON(cmd) {
 		return err
 	}
+
 	cliutil.Notef(cmd.ErrOrStderr(), "snctl keeps looking in the %s until %s says otherwise; add:\n%s", v.From, v.ConfigFile, v.ConfigLines)
+
 	if v.Override != "" {
 		name, _, _ := strings.Cut(v.Override, "=")
 		cliutil.Notef(cmd.ErrOrStderr(), "%s in the environment overrides %s: unset %s, or set %s=%s", v.Override, v.ConfigFile, name, name, v.To)
 	}
+
 	return nil
 }

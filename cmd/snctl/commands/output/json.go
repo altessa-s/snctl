@@ -16,7 +16,9 @@ func WriteJSON(w io.Writer, v any) error {
 	if err := json.MarshalWrite(w, v, jsontext.WithIndent("  "), json.Deterministic(true)); err != nil {
 		return err
 	}
+
 	_, err := io.WriteString(w, "\n")
+
 	return err
 }
 
@@ -29,6 +31,7 @@ func (JSONRenderer) Render(w io.Writer, r Result, s Style) error {
 	if r.JSON == nil {
 		return PlainRenderer{}.Render(w, r, s)
 	}
+
 	return WriteJSON(w, r.JSON)
 }
 
@@ -38,18 +41,23 @@ func (JSONRenderer) Stream(w io.Writer, _ []Column, _ Style) (Emitter, error) {
 	return jsonStream{w: w}, nil
 }
 
+// jsonStream writes each row as a line of JSON.
 type jsonStream struct{ w io.Writer }
 
+// Row writes r as one JSON line.
 func (j jsonStream) Row(r Row) error {
 	if r.JSON == nil {
 		return nil
 	}
+
 	return WriteJSON(j.w, r.JSON)
 }
 
+// End writes the final value as JSON, if there is one.
 func (j jsonStream) End(final any) error {
 	if final == nil {
 		return nil
 	}
+
 	return WriteJSON(j.w, final)
 }

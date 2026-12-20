@@ -44,19 +44,25 @@ func (Watcher) Watch(ctx context.Context, dir string, skip func(string) bool, re
 	if err != nil {
 		return fmt.Errorf("watch %s: %w", dir, err)
 	}
+
 	if !info.IsDir() {
 		return fmt.Errorf("watch %s: not a directory", dir)
 	}
+
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("watch %s: %w", dir, err)
 	}
+
 	defer func() { _ = w.Close() }()
+
 	t := tree{w: w, dir: dir, skip: skip, budget: handleBudget(), watched: make(map[string]bool)}
 	if err = t.add(dir); err != nil {
 		return err
 	}
+
 	ready()
+
 	return t.serve(ctx, w.Events, w.Errors, changed)
 }
 
@@ -71,26 +77,32 @@ func (t tree) serve(ctx context.Context, events <-chan fsnotify.Event, errs <-ch
 			if !ok {
 				return fmt.Errorf("watch %s: %w", t.dir, fs.ErrClosed)
 			}
+
 			if errors.Is(err, fsnotify.ErrEventOverflow) {
 				return fmt.Errorf("watch %s: %w", t.dir, ErrLost)
 			}
+
 			return fmt.Errorf("watch %s: %w", t.dir, err)
 		case ev, ok := <-events:
 			if !ok {
 				return fmt.Errorf("watch %s: %w", t.dir, fs.ErrClosed)
 			}
+
 			if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
 				t.forget(ev.Name)
 			}
+
 			rel, skipped := t.rel(ev.Name)
 			if skipped || rel == "" {
 				continue
 			}
+
 			if ev.Has(fsnotify.Create) {
 				if err := t.created(ev.Name); err != nil {
 					return err
 				}
 			}
+
 			changed()
 		}
 	}
@@ -113,10 +125,12 @@ func (t tree) spend(name string) error {
 	if t.budget <= 0 {
 		return nil
 	}
+
 	t.watched[name] = true
 	if len(t.watched) > t.budget {
 		return fmt.Errorf("watch %s: %w (more than %d)", t.dir, ErrTooMany, t.budget)
 	}
+
 	return nil
 }
 
@@ -130,15 +144,18 @@ func (t tree) rel(name string) (string, bool) {
 	if err != nil || rel == "." {
 		return "", false
 	}
+
 	rel = filepath.ToSlash(rel)
 	if t.skip == nil {
 		return rel, false
 	}
+
 	for i := range len(rel) {
 		if rel[i] == '/' && t.skip(rel[:i]) {
 			return rel, true
 		}
 	}
+
 	return rel, t.skip(rel)
 }
 
@@ -154,15 +171,19 @@ func (t tree) add(root string) error {
 		case !d.IsDir():
 			return t.spend(p)
 		}
+
 		if _, skipped := t.rel(p); skipped {
 			return filepath.SkipDir
 		}
+
 		if err = t.spend(p); err != nil {
 			return err
 		}
+
 		if err = t.w.Add(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("watch %s: %w", p, err)
 		}
+
 		return nil
 	})
 }
@@ -176,6 +197,8 @@ func (t tree) forget(name string) {
 	}
 }
 
+// created handles a new path: a directory is added to the watch with its contents, and any other entry is charged
+// to the descriptor budget because kqueue watches every file in a watched directory.
 func (t tree) created(name string) error {
 	if info, err := os.Lstat(name); err == nil && info.IsDir() {
 		return t.add(name)

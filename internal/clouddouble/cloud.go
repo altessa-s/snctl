@@ -41,15 +41,25 @@ const SignedURL = "https://storage.invalid/object?signature=synthetic-secret"
 const Epoch = 1700000000000
 
 const (
-	sizeField       = "size"
-	capacity        = 1 << 30
-	country         = 44
-	storageLimit    = 64 << 20
-	codeExpired     = "E0712"
-	codeExists      = "E0322"
-	codeMissing     = "E0311"
-	codeLocked      = "E0078"
-	entriesField    = "entriesVO"
+	// sizeField is the name of the size field in a reply.
+	sizeField = "size"
+	// capacity is the storage capacity that the double reports, in bytes.
+	capacity = 1 << 30
+	// country is the country code that the double reports.
+	country = 44
+	// storageLimit is the size of storage that uploads may use, in bytes.
+	storageLimit = 64 << 20
+	// codeExpired is the error code of an expired session.
+	codeExpired = "E0712"
+	// codeExists is the error code of an entry that already exists.
+	codeExists = "E0322"
+	// codeMissing is the error code of a missing entry.
+	codeMissing = "E0311"
+	// codeLocked is the error code of a locked sync session.
+	codeLocked = "E0078"
+	// entriesField is the name of the entries field in a reply.
+	entriesField = "entriesVO"
+	// recycleEndpoint is the endpoint that moves entries to the trash.
 	recycleEndpoint = "file/delete"
 )
 
@@ -121,6 +131,7 @@ type Cloud struct {
 func New() *Cloud {
 	c := &Cloud{entries: map[string]Entry{}, objects: map[string][]byte{}, clock: Epoch, applied: map[string]body{}, parts: map[string]*formUpload{}}
 	c.server = httptest.NewServer(http.HandlerFunc(c.serve))
+
 	return c
 }
 
@@ -135,16 +146,21 @@ func (c *Cloud) Close() { c.server.Close() }
 func (c *Cloud) Seed(name string, folder bool, data []byte) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	name = strings.Trim(name, "/")
+
 	var missing []string
+
 	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
 		if _, ok := c.find(dir); !ok {
 			missing = append(missing, dir)
 		}
 	}
+
 	for _, dir := range slices.Backward(missing) {
 		c.add(dir, true, nil)
 	}
+
 	return c.add(name, folder, data).ID
 }
 
@@ -152,6 +168,7 @@ func (c *Cloud) Seed(name string, folder bool, data []byte) string {
 func (c *Cloud) Remove(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if e, ok := c.find(name); ok {
 		c.change(e.ID, "delete")
 	}
@@ -161,7 +178,9 @@ func (c *Cloud) Remove(name string) {
 func (c *Cloud) File(name string) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	e, ok := c.find(name)
+
 	return bytes.Clone(e.Data), ok && !e.Folder
 }
 
@@ -169,12 +188,15 @@ func (c *Cloud) File(name string) ([]byte, bool) {
 func (c *Cloud) Paths() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	var out []string
+
 	for _, e := range c.ordered() {
 		if !e.Deleted {
 			out = append(out, e.Path)
 		}
 	}
+
 	return out
 }
 
@@ -185,6 +207,7 @@ func (c *Cloud) Hold(device string) { c.mu.Lock(); defer c.mu.Unlock(); c.lock =
 func (c *Cloud) RefuseLockedMoves(refuse bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.refuseLockedMoves = refuse
 }
 
@@ -195,6 +218,7 @@ func (c *Cloud) Inject(f Fault) { c.mu.Lock(); defer c.mu.Unlock(); c.faults = a
 func (c *Cloud) Requests() []Request {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return slices.Clone(c.requests)
 }
 
@@ -202,38 +226,48 @@ func (c *Cloud) Requests() []Request {
 // folder creation, upload, move, copy, deletion, recycling and the sync lock.
 func (c *Cloud) Writes() []Request {
 	var out []Request
+
 	for _, r := range c.Requests() {
 		if writing[r.Path] {
 			out = append(out, r)
 		}
 	}
+
 	return out
 }
 
 // Count is how many logged requests went to the URL path.
 func (c *Cloud) Count(urlPath string) int {
 	n := 0
+
 	for _, r := range c.Requests() {
 		if r.Path == urlPath {
 			n++
 		}
 	}
+
 	return n
 }
 
+// add creates or replaces the live entry called name with a copy of data, keeping its identifier if it exists, and
+// advances the logical clock by one second to stamp it.
 func (c *Cloud) add(name string, folder bool, data []byte) Entry {
 	name = strings.Trim(name, "/")
+
 	e, ok := c.find(name)
 	if !ok {
 		c.next++
 		e.ID = strconv.Itoa(c.next)
 	}
+
 	c.clock += int64(time.Second / time.Millisecond)
 	e.Path, e.Folder, e.Data, e.Deleted, e.Modified = name, folder, bytes.Clone(data), false, c.clock
 	c.entries[e.ID] = e
+
 	return e
 }
 
+// find returns the live (not trashed) entry whose path is name, ignoring surrounding slashes.
 func (c *Cloud) find(name string) (Entry, bool) {
 	name = strings.Trim(name, "/")
 	for _, e := range c.entries {
@@ -241,6 +275,7 @@ func (c *Cloud) find(name string) (Entry, bool) {
 			return e, true
 		}
 	}
+
 	return Entry{}, false
 }
 
@@ -250,29 +285,37 @@ func Sum(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// row builds the JSON fields that describe e in listing and query replies: id, name, path, tag, size, hash and mtime.
 func row(e Entry) map[string]any {
 	tag := "file"
 	if e.Folder {
 		tag = "folder"
 	}
+
 	return map[string]any{"id": e.ID, "name": path.Base(e.Path), "path_display": e.Path, "tag": tag, sizeField: len(e.Data),
 		"content_hash": Sum(e.Data), "lastUpdateTime": e.Modified}
 }
 
+// reply writes a JSON success reply that carries fields.
 func reply(w http.ResponseWriter, fields map[string]any) {
 	if fields == nil {
 		fields = map[string]any{}
 	}
+
 	fields["success"] = true
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.MarshalWrite(w, fields) //nolint:errcheck // the client sees a short answer
 }
 
+// refuse writes a JSON failure reply with the given error code and a message that contains the fake token and signed
+// URL.
 func refuse(w http.ResponseWriter, code string) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.MarshalWrite(w, map[string]any{"success": false, "errorCode": code, "errorMsg": Token + " " + SignedURL}) //nolint:errcheck // as above
 }
 
+// body is the subset of the JSON request body that the double understands.
 type body struct {
 	ID        jsontext.Value   `json:"id"`
 	IDs       []jsontext.Value `json:"idList"`
@@ -288,54 +331,68 @@ type body struct {
 	Recursive bool             `json:"recursive"`
 }
 
+// identifier returns the raw JSON value v as a string with the quotes removed, so numeric and string ids compare
+// alike.
 func identifier(v jsontext.Value) string { return strings.Trim(string(v), `"`) }
 
+// serve is the HTTP handler. It routes storage and API requests, injects the configured Fault and takes the lock.
 func (c *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 	var b body
+
 	storage := strings.HasPrefix(r.URL.Path, "/storage/") || r.URL.Path == "/api/oss/download"
 	if !storage {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+
 		if r.Header.Get("x-access-token") != Token {
 			refuse(w, codeExpired)
 			return
 		}
+
 		if strings.Contains(r.URL.Path, "/files/") &&
 			(r.Header.Get("version") != "202407" || r.Header.Get("equipmentNo") == "" || r.Header.Get("channel") == "") {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+
 		if err := json.UnmarshalRead(r.Body, &b); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 	}
+
 	if storage {
 		if r.Method == http.MethodGet && r.Header.Get("x-access-token") != "" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+
 		if r.Method == http.MethodPost && r.Header.Get("x-access-token") != Token {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 	}
+
 	fault := c.log(r, b)
 	if fault.Before != nil {
 		fault.Before()
 	}
+
 	if !waitFault(r, fault, storage) {
 		return
 	}
+
 	if c.failStoredFinish(w, r, b, fault) {
 		return
 	}
+
 	if fault.LostResponse {
 		c.loseResponse(w, r, b)
 		return
 	}
+
 	switch {
 	case fault.Expired:
 		if storage {
@@ -354,6 +411,7 @@ func (c *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		c.mu.Lock()
 		defer c.mu.Unlock()
+
 		c.api(w, r, b, fault)
 	}
 }
@@ -362,13 +420,16 @@ func (c *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 func (c *Cloud) log(r *http.Request, b body) Fault {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	target := strings.Trim(b.Path, "/")
 	if e, ok := c.entries[identifier(b.ID)]; ok {
 		target = e.Path
 	}
+
 	if e, ok := c.entries[r.URL.Query().Get("id")]; ok {
 		target = e.Path
 	}
+
 	c.requests = append(c.requests, Request{r.Method, r.URL.Path, target})
 	for i, f := range c.faults {
 		if (f.Count > 0 || f.UntilCleared) && (f.Method == "" || f.Method == r.Method) &&
@@ -377,16 +438,20 @@ func (c *Cloud) log(r *http.Request, b body) Fault {
 			return f
 		}
 	}
+
 	return Fault{}
 }
 
+// api dispatches one API request to its endpoint handler after the sync-lock check. The caller holds the lock.
 func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault) {
 	endpoint := strings.TrimPrefix(r.URL.Path, "/api/")
 	id := identifier(b.ID)
+
 	if c.mutationLocked(endpoint) {
 		refuse(w, codeLocked)
 		return
 	}
+
 	switch endpoint {
 	case "file/2/files/list_folder":
 		c.list(w, b)
@@ -395,10 +460,12 @@ func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault)
 		if b.Path != "" {
 			e, ok = c.find(b.Path)
 		}
+
 		if !ok || e.Deleted || c.hidden[e.ID] {
 			reply(w, map[string]any{entriesField: nil})
 			return
 		}
+
 		reply(w, map[string]any{entriesField: row(e)})
 	case "file/2/files/create_folder_v2":
 		parent, ok := c.find(path.Dir(strings.Trim(b.Path, "/")))
@@ -406,6 +473,7 @@ func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault)
 			refuse(w, map[bool]string{true: codeExists, false: codeMissing}[exists])
 			return
 		}
+
 		reply(w, map[string]any{"metadata": row(c.add(b.Path, true, nil))})
 	case "file/3/files/download_v3":
 		e, ok := c.entries[id]
@@ -413,10 +481,12 @@ func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault)
 			refuse(w, codeMissing)
 			return
 		}
+
 		sum := Sum(e.Data)
 		if fault.Checksum {
 			sum = strings.Repeat("0", hex.EncodedLen(md5.Size))
 		}
+
 		reply(w, map[string]any{"url": c.URL() + "/api/oss/download?id=" + id, sizeField: len(e.Data), "content_hash": sum})
 	case "file/3/files/upload/apply":
 		c.next++
@@ -439,6 +509,7 @@ func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault)
 				delete(c.entries, key)
 			}
 		}
+
 		reply(w, nil)
 	case "file/recycle/list/query":
 		c.recycled(w, b)
@@ -457,10 +528,13 @@ func (c *Cloud) api(w http.ResponseWriter, r *http.Request, b body, fault Fault)
 	}
 }
 
+// mutationLocked reports whether another session's live sync lock makes the endpoint fail: recycling always, and
+// moves when refuseLockedMoves is set.
 func (c *Cloud) mutationLocked(endpoint string) bool {
 	if c.lock == "" || !c.lockUntil.IsZero() && !lockLive(c.lockUntil) {
 		return false
 	}
+
 	return endpoint == recycleEndpoint || endpoint == "file/3/files/move_v3" && c.refuseLockedMoves
 }
 
@@ -474,12 +548,15 @@ func (c *Cloud) list(w http.ResponseWriter, b body) {
 			return
 		}
 	}
+
 	entries := make([]map[string]any, 0)
+
 	for _, e := range c.ordered() {
 		parent := path.Dir(e.Path)
 		if parent == "." {
 			parent = ""
 		}
+
 		inside := folder == "" || strings.HasPrefix(e.Path, folder+"/")
 		if !e.Deleted && !c.hidden[e.ID] && (parent == folder || b.Recursive && inside) {
 			entry := row(e)
@@ -487,70 +564,90 @@ func (c *Cloud) list(w http.ResponseWriter, b body) {
 			if !b.Recursive {
 				delete(entry, "lastUpdateTime")
 			}
+
 			entries = append(entries, entry)
 		}
 	}
+
 	reply(w, map[string]any{"entries": entries})
 }
 
+// finish completes an upload when the request matches the earlier apply call, the stored bytes, the declared hash and
+// size, and an existing target folder. A folder at the target, or a file in RefuseOverwrite mode, is refused.
 func (c *Cloud) finish(w http.ResponseWriter, b body) {
 	data, ok := c.objects[b.Inner]
+
 	apply, applied := c.applied[b.Inner]
 	if !applied || apply.Path != b.Path || apply.Name != b.Name || apply.Size != b.Size || int64(len(data)) != b.Size || Sum(data) != b.Hash {
 		refuse(w, "E0300")
 		return
 	}
+
 	parent, found := c.find(strings.Trim(b.Path, "/"))
 	if !ok || !found || !parent.Folder {
 		refuse(w, codeMissing)
 		return
 	}
+
 	delete(c.objects, b.Inner)
 	delete(c.applied, b.Inner)
+
 	if e, exists := c.find(b.Path + b.Name); exists && e.Folder {
 		refuse(w, "E0335")
 		return
 	}
+
 	if _, exists := c.find(b.Path + b.Name); exists && c.mode == RefuseOverwrite {
 		refuse(w, "E0335")
 		return
 	}
+
 	reply(w, row(c.upload(b.Path+b.Name, data)))
 }
 
+// recycled lists the trashed entries, one page at a time, with the total count.
 func (c *Cloud) recycled(w http.ResponseWriter, b body) {
 	entries := make([]map[string]any, 0)
+
 	for _, e := range c.ordered() {
 		if e.Deleted {
 			entries = append(entries, map[string]any{"fileId": e.ID, "fileName": path.Base(e.Path), "isFolder": e.Folder,
 				sizeField: len(e.Data), "deleteTime": e.Modified})
 		}
 	}
+
 	total := len(entries)
+
 	pageSize := b.PageSize
 	if pageSize <= 0 {
 		pageSize = 100
 	}
+
 	start := min(max(b.Page-1, 0)*pageSize, total)
 	entries = entries[start:min(start+pageSize, total)]
 	reply(w, map[string]any{"recycleFileVOList": entries, "total": total})
 }
 
+// location replies with the original path and identifier path of the trashed entry id, including the entry itself.
 func (c *Cloud) location(w http.ResponseWriter, id string) {
 	e, ok := c.entries[id]
 	if !ok {
 		refuse(w, codeMissing)
 		return
 	}
+
 	var names, ids []string
+
 	parent := ""
 	for part := range strings.SplitSeq(path.Dir(e.Path), "/") {
 		parent = path.Join(parent, part)
+
 		folder, found := c.find(parent)
 		if !found {
 			refuse(w, codeMissing)
 			return
 		}
+
 		names, ids = append(names, part), append(ids, folder.ID)
 	}
 	// Location includes the queried entry, even when it is recycled.
@@ -558,20 +655,25 @@ func (c *Cloud) location(w http.ResponseWriter, id string) {
 	reply(w, map[string]any{"path": strings.Join(names, "/"), "idPath": strings.Join(ids, "/")})
 }
 
+// ordered returns all entries, trashed ones included, sorted by path.
 func (c *Cloud) ordered() []Entry {
 	entries := make([]Entry, 0, len(c.entries))
 	for _, e := range c.entries {
 		entries = append(entries, e)
 	}
+
 	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
+
 	return entries
 }
 
+// used returns the total size in bytes of all entry data, trashed entries included.
 func (c *Cloud) used() int64 {
 	var n int64
 	for _, e := range c.entries {
 		n += int64(len(e.Data))
 	}
+
 	return n
 }
 
@@ -582,14 +684,17 @@ func (c *Cloud) change(id, mode string) {
 	if !ok {
 		return
 	}
+
 	for key, e := range c.entries {
 		if key != id && !strings.HasPrefix(e.Path, top.Path+"/") {
 			continue
 		}
+
 		if mode == "delete" {
 			delete(c.entries, key)
 			continue
 		}
+
 		e.Deleted = mode == "recycle"
 		c.clock += int64(time.Second / time.Millisecond)
 		e.Modified = c.clock
@@ -605,27 +710,34 @@ func (c *Cloud) receive(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	part, err := reader.NextPart()
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	data, err := io.ReadAll(io.LimitReader(part, storageLimit))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	key := r.URL.Query().Get("key")
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if _, ok := c.applied[key]; !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+
 	if r.URL.Path == "/storage/part" {
 		c.part(w, r, key, data)
 		return
 	}
+
 	c.objects[key] = data
 	reply(w, map[string]any{"innerName": key, "md5": Sum(data)})
 }
@@ -635,55 +747,70 @@ func (c *Cloud) send(w http.ResponseWriter, r *http.Request, fault Fault) {
 	c.mu.Lock()
 	e, ok := c.entries[r.URL.Query().Get("id")]
 	c.mu.Unlock()
+
 	if !ok || e.Folder {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+
 	if fault.Drop {
 		hijacker, ok := w.(http.Hijacker)
 		if !ok {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+
 		conn, rw, err := hijacker.Hijack()
 		if err != nil {
 			return
 		}
+
 		defer func() { _ = conn.Close() }()
+
 		_, _ = fmt.Fprintf(rw, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", len(e.Data)) //nolint:errcheck // a broken answer on purpose
 		_, _ = rw.Write(e.Data[:len(e.Data)/2])                                              //nolint:errcheck // as above
 		_ = rw.Flush()                                                                       //nolint:errcheck // as above
+
 		return
 	}
+
 	http.ServeContent(w, r, path.Base(e.Path), time.UnixMilli(e.Modified), bytes.NewReader(e.Data))
 }
 
+// move renames or copies an entry to the target path. It refuses a missing source, a target inside the source, an
+// existing target and a missing parent, and a rename also rewrites the paths of the entry's children.
 func (c *Cloud) move(w http.ResponseWriter, b body, endpoint string) {
 	id := identifier(b.ID)
+
 	e, ok := c.entries[id]
 	if !ok || e.Deleted || c.hidden[e.ID] {
 		refuse(w, codeMissing)
 		return
 	}
+
 	to := strings.Trim(b.To, "/")
 	if to == e.Path || strings.HasPrefix(to, e.Path+"/") {
 		refuse(w, "E0337")
 		return
 	}
+
 	if _, exists := c.find(to); exists {
 		refuse(w, "E0337")
 		return
 	}
+
 	if parent, found := c.find(path.Dir(to)); !found || !parent.Folder {
 		refuse(w, codeMissing)
 		return
 	}
+
 	if endpoint == "file/3/files/copy_v3" {
 		e = c.add(to, e.Folder, e.Data)
 	} else {
 		old := e.Path
 		c.clock += int64(time.Second / time.Millisecond)
 		e.Path, e.Modified = to, c.clock
+
 		c.entries[id] = e
 		for key, child := range c.entries {
 			if strings.HasPrefix(child.Path, old+"/") {
@@ -692,11 +819,15 @@ func (c *Cloud) move(w http.ResponseWriter, b body, endpoint string) {
 			}
 		}
 	}
+
 	reply(w, map[string]any{entriesField: row(e)})
 }
 
+// recycle applies recycle, restore or delete, chosen by the endpoint, to every listed id. A missing id, or a restore
+// whose path is already taken, fails the whole request before anything changes.
 func (c *Cloud) recycle(w http.ResponseWriter, b body, endpoint string) {
 	mode := map[string]string{recycleEndpoint: "recycle", "file/recycle/revert": "restore", "file/recycle/delete": "delete"}[endpoint]
+
 	for _, value := range b.IDs {
 		e, ok := c.entries[identifier(value)]
 		if mode == "restore" {
@@ -705,40 +836,53 @@ func (c *Cloud) recycle(w http.ResponseWriter, b body, endpoint string) {
 				return
 			}
 		}
+
 		if !ok {
 			refuse(w, codeMissing)
 			return
 		}
 	}
+
 	for _, value := range b.IDs {
 		c.change(identifier(value), mode)
 	}
+
 	reply(w, nil)
 }
 
+// syncLock takes the sync lock for the caller's equipment number, or releases it and clears hidden entries. It refuses
+// a second holder, or a release by one that does not hold the lock.
 func (c *Cloud) syncLock(w http.ResponseWriter, b body, start bool) {
 	if start {
 		if c.lock != "" && (c.lockUntil.IsZero() || lockLive(c.lockUntil)) {
 			refuse(w, codeLocked)
 			return
 		}
+
 		c.lock = b.Equipment
+
 		reply(w, map[string]any{"synType": true})
+
 		return
 	}
+
 	if c.lock != "" && c.lock != b.Equipment {
 		refuse(w, codeLocked)
 		return
 	}
+
 	c.lock = ""
 	c.hidden = nil
+
 	reply(w, nil)
 }
 
+// loseResponse applies the request to the state and then closes the connection, so the client sees a dropped response.
 func (c *Cloud) loseResponse(w http.ResponseWriter, r *http.Request, b body) {
 	c.mu.Lock()
 	c.api(httptest.NewRecorder(), r, b, Fault{})
 	c.mu.Unlock()
+
 	if hijacker, ok := w.(http.Hijacker); ok {
 		conn, _, err := hijacker.Hijack()
 		if err == nil {
@@ -747,6 +891,8 @@ func (c *Cloud) loseResponse(w http.ResponseWriter, r *http.Request, b body) {
 	}
 }
 
+// waitFault sleeps for fault.Delay, first draining the body of a storage POST, and returns false if the request
+// context ends first.
 func waitFault(r *http.Request, fault Fault, storage bool) bool {
 	if fault.Delay > 0 {
 		if storage && r.Method == http.MethodPost {
@@ -754,17 +900,21 @@ func waitFault(r *http.Request, fault Fault, storage bool) bool {
 			if err != nil {
 				return false
 			}
+
 			_ = r.Body.Close()
 			r.Body = io.NopCloser(bytes.NewReader(data))
 		}
+
 		timer := time.NewTimer(fault.Delay)
 		defer timer.Stop()
+
 		select {
 		case <-r.Context().Done():
 			return false
 		case <-timer.C:
 		}
 	}
+
 	return true
 }
 
@@ -773,17 +923,21 @@ func (c *Cloud) failStoredFinish(w http.ResponseWriter, r *http.Request, b body,
 	if (!fault.FinishStoredError && !fault.FinishStoredRejected) || r.URL.Path != "/api/file/2/files/upload/finish" {
 		return false
 	}
+
 	c.mu.Lock()
 	c.finish(httptest.NewRecorder(), b)
+
 	if fault.FinishStoredRejected && c.visibility == HiddenUntilUnlock && c.lock != "" {
 		if e, ok := c.find(path.Join(b.Path, b.Name)); ok {
 			if c.hidden == nil {
 				c.hidden = map[string]bool{}
 			}
+
 			c.hidden[e.ID] = true
 		}
 	}
 	c.mu.Unlock()
+
 	if fault.FinishStoredRejected {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":false,"errorCode":"500","errorMsg":"The system is temporarily unable to process your request. ` +
@@ -791,6 +945,7 @@ func (c *Cloud) failStoredFinish(w http.ResponseWriter, r *http.Request, b body,
 	} else {
 		w.WriteHeader(http.StatusInternalServerError)
 	}
+
 	return true
 }
 
@@ -801,6 +956,7 @@ func (c *Cloud) AssertRequests(t interface {
 	Fatalf(string, ...any)
 }, since, want int) {
 	t.Helper()
+
 	got := c.Requests()[since:]
 	if len(got) != want {
 		t.Fatalf("requests: got %d, want %d: %+v", len(got), want, got)

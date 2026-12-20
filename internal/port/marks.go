@@ -33,6 +33,7 @@ func SidecarOf(siblings []Entry, docPath string) (mark Entry, counts SidecarCoun
 			}
 		}
 	}
+
 	return mark, counts
 }
 
@@ -47,18 +48,23 @@ func FoldMarks(entries []Entry, raw bool) []Entry {
 			byPath[key] = append(byPath[key], e)
 		}
 	}
+
 	out := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		key := norm.NFC.String(e.Path)
+
 		owner := norm.NFC.String(domain.MarkOwner(e.Path))
 		if !raw && !e.Folder && len(byPath[owner]) == 1 && !byPath[owner][0].Folder && len(byPath[key]) == 1 {
 			continue
 		}
+
 		if !e.Folder && domain.DocumentName(e.Path) && len(byPath[key]) == 1 && len(byPath[key+".mark"]) == 1 && !byPath[key+".mark"][0].Folder {
 			mark := byPath[key+".mark"][0]
 			e.Mark = &mark
 		}
+
 		out = append(out, e)
 	}
+
 	return out
 }

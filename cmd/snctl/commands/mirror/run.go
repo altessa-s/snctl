@@ -26,8 +26,10 @@ type runFlags struct {
 	adHoc        port.MirrorSpec
 }
 
+// newRun returns the command that runs mirrors.
 func newRun(env *cliutil.Env) *cobra.Command {
 	var f runFlags
+
 	cmd := &cobra.Command{
 		Use:   "run [name...] [--all] [--watch]",
 		Short: "Make a pass of mirrors, or keep them in step",
@@ -55,15 +57,18 @@ actions in place. This is not one atomic cloud transaction.`,
 			if err != nil {
 				return err
 			}
+
 			m, err := mirrors(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			if sel.AdHoc != nil && !f.opts.DryRun {
 				if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Mirror %s and %s, both ways?", sel.AdHoc.Dir, sel.AdHoc.Folder)); err != nil {
 					return err
 				}
 			}
+
 			if f.service {
 				closeLog, lerr := toServiceLog(cmd, env)
 				if lerr != nil {
@@ -71,22 +76,28 @@ actions in place. This is not one atomic cloud transaction.`,
 				}
 				defer closeLog()
 			}
+
 			em := env.Stream(cmd, columns)
+
 			err = m.Run(cmd.Context(), sel, f.opts, func(p port.MirrorPass) {
 				if p.TextAdded > 0 {
 					_, _ = fmt.Fprintf(env.Streams.Err, "Added recognized text to %d current notebooks\n", p.TextAdded)
 				}
+
 				emitPass(em, p)
 			})
 			if endErr := em.End(nil); err == nil {
 				err = endErr
 			}
+
 			if f.opts.Watch && cmd.Context().Err() != nil {
 				return context.Cause(cmd.Context())
 			}
+
 			if err != nil {
 				return fmt.Errorf("mirror run: %w", err)
 			}
+
 			return nil
 		},
 	}
@@ -105,30 +116,37 @@ actions in place. This is not one atomic cloud transaction.`,
 	fl.DurationVar(&f.opts.Poll, "poll", 0, "with --watch: how often the directory is looked at when the file watcher cannot watch it (0: 3s)")
 	fl.DurationVar(&f.opts.Debounce, "debounce", 0, "with --watch: how long changes must stop before a pass (0: 2s)")
 	fl.DurationVar(&f.opts.Rescan, "rescan", 0, "with --watch: how often a full pass is made in any case (0: 15m)")
+
 	return cmd
 }
 
 // selection checks the flags and names the mirrors the run takes.
 func (f *runFlags) selection(cmd *cobra.Command, args []string, env *cliutil.Env) (port.MirrorSelection, error) {
 	path := cmd.CommandPath()
+
 	if f.service {
 		if len(args) > 0 || f.adHoc.Dir != "" || f.adHoc.Folder != "" || f.opts.DryRun {
 			return port.MirrorSelection{}, cliutil.Usagef("%s: --service runs every mirror, watched, for real", path)
 		}
+
 		f.all, f.opts.Watch = true, true
 	}
+
 	for name, d := range map[string]time.Duration{"poll": f.opts.Poll, "debounce": f.opts.Debounce, "rescan": f.opts.Rescan} {
 		if d < 0 {
 			return port.MirrorSelection{}, cliutil.Usagef("%s: --%s is a duration of zero or more", path, name)
 		}
+
 		if cmd.Flags().Changed(name) && !f.opts.Watch {
 			return port.MirrorSelection{}, cliutil.Usagef("%s: --%s goes with --watch", path, name)
 		}
 	}
+
 	adHoc := f.adHoc.Dir != "" || f.adHoc.Folder != ""
 	if !adHoc && (f.adHoc.PullNew || f.adHoc.NoDelete) {
 		return port.MirrorSelection{}, cliutil.Usagef("%s: --pull-new and --no-delete go with --dir; a mirror of config.toml has its own", path)
 	}
+
 	switch {
 	case adHoc && (len(args) > 0 || f.all):
 		return port.MirrorSelection{}, cliutil.Usagef("%s: --dir and --folder make a pass of one mirror config.toml does not define: no name, no --all", path)
@@ -139,14 +157,17 @@ func (f *runFlags) selection(cmd *cobra.Command, args []string, env *cliutil.Env
 		if err != nil {
 			return port.MirrorSelection{}, err
 		}
+
 		spec := f.adHoc
 		spec.Dir, spec.Profile = dir, selectedProfile(cmd, env)
+
 		return port.MirrorSelection{AdHoc: &spec}, nil
 	case f.all && len(args) > 0:
 		return port.MirrorSelection{}, cliutil.Usagef("%s: name mirrors or pass --all, not both", path)
 	case !f.all && len(args) == 0:
 		return port.MirrorSelection{}, cliutil.Usagef("%s: name the mirrors to run, or pass --all", path)
 	}
+
 	return port.MirrorSelection{Names: args, All: f.all}, nil
 }
 
@@ -157,16 +178,20 @@ func toServiceLog(cmd *cobra.Command, env *cliutil.Env) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+
 	log, err := svc.OpenLog()
 	if err != nil {
 		return nil, fmt.Errorf("mirror run: open the service's log: %w", err)
 	}
+
 	if f := cmd.Flags().Lookup(cliutil.FlagFormat); f != nil {
 		_ = f.Value.Set(output.FormatPlain) //nolint:errcheck // a known format
 		f.Changed = true
 	}
+
 	cmd.SetOut(log)
 	cmd.SetErr(log)
+
 	return func() { _ = log.Close() }, nil
 }
 
@@ -203,15 +228,19 @@ func emitPass(em output.Emitter, p port.MirrorPass) {
 	if name == "" {
 		name = p.Dir
 	}
+
 	row := func(v actionView, when time.Time) {
 		v.Time, v.Mirror, v.DryRun = stamp(when), name, p.DryRun
+
 		detail := v.Detail
 		if len(v.Warnings) != 0 {
 			detail += "warning: " + strings.Join(v.Warnings, "; ")
 		}
+
 		if v.Error != "" {
 			detail = "failed: " + v.Error
 		}
+
 		_ = em.Row(output.Row{JSON: v, Cells: []output.Cell{ //nolint:errcheck // a closed pipe ends the next write too
 			output.Time(when), output.Text(name), output.Text(v.Action), output.Path(v.Path), output.Path(v.To), output.Text(detail),
 		}})
@@ -221,19 +250,24 @@ func emitPass(em output.Emitter, p port.MirrorPass) {
 		if a.Err != nil {
 			v.Error = a.Err.Error()
 		}
+
 		row(v, p.Ended)
 	}
+
 	end := actionView{Action: "pass", Detail: summary(p), Pending: p.Pending}
 	if p.Err != nil {
 		end.Error = p.Err.Error()
 	}
+
 	row(end, p.Ended)
 }
 
 // summary says what a pass came to.
 func summary(p port.MirrorPass) string {
 	done := len(p.Actions)
+
 	var parts []string
+
 	switch {
 	case p.DryRun:
 		parts = append(parts, fmt.Sprintf("dry run: %d actions", done))
@@ -242,6 +276,7 @@ func summary(p port.MirrorPass) string {
 	default:
 		parts = append(parts, fmt.Sprintf("%d actions", done))
 	}
+
 	if p.Pending > 0 {
 		parts = append(parts, fmt.Sprintf("%d pending", p.Pending))
 		for _, a := range p.Actions {
@@ -251,5 +286,6 @@ func summary(p port.MirrorPass) string {
 			}
 		}
 	}
+
 	return strings.Join(parts, "; ")
 }

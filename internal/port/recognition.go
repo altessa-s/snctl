@@ -32,10 +32,12 @@ type RecognitionBatchIndex interface {
 // The caller flushes after all workers have returned, including on cancellation.
 type RecognitionOperation func(context.Context) (context.Context, func())
 
+// Begin runs the operation and returns its context and end function, or ctx and a no-op end if op is nil.
 func (op RecognitionOperation) Begin(ctx context.Context) (context.Context, func()) {
 	if op == nil {
 		return ctx, func() {}
 	}
+
 	return op(ctx)
 }
 
@@ -44,6 +46,7 @@ func WithRecognitionIndex(ctx context.Context, index RecognitionIndex) context.C
 	return context.WithValue(ctx, recognitionIndexKey{}, index)
 }
 
+// recognitionIndexKey is the context key under which WithRecognitionIndex stores the index.
 type recognitionIndexKey struct{}
 
 // ContextRecognitionIndex selects a scan's batch, falling back to the normal index.
@@ -51,6 +54,7 @@ func ContextRecognitionIndex(ctx context.Context, fallback RecognitionIndex) Rec
 	if index, ok := ctx.Value(recognitionIndexKey{}).(RecognitionIndex); ok {
 		return index
 	}
+
 	return fallback
 }
 
@@ -62,6 +66,7 @@ func (n Notebook) HasRecognition() bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -73,15 +78,19 @@ func (n Notebook) Clean() Notebook {
 		if p.Text != nil {
 			p.Text = append([]string{}, p.Text...)
 		}
+
 		for j := range p.Text {
 			p.Text[j] = domain.CleanText(p.Text[j])
 		}
+
 		p.Recognition = domain.CleanText(p.Recognition)
 	}
+
 	n.Titles = slices.Clone(n.Titles)
 	for i := range n.Titles {
 		n.Titles[i].Text = domain.CleanText(n.Titles[i].Text)
 	}
+
 	return n
 }
 
@@ -91,32 +100,39 @@ func (n Notebook) Text(markdown bool) string {
 	if n.Mark != "" {
 		fmt.Fprintf(&b, "%s (annotations: %s)\n\n", n.Name, n.Mark)
 	}
+
 	for _, p := range n.Pages {
 		if markdown {
 			fmt.Fprintf(&b, "## Page %d\n\n", p.Number)
 		} else if len(n.Pages) > 1 {
 			fmt.Fprintf(&b, "Page %d\n", p.Number)
 		}
+
 		if markdown {
 			for _, t := range n.Titles {
 				if t.Page != p.Number {
 					continue
 				}
+
 				label := t.Text
 				if label == "" {
 					label = "Title"
 				}
+
 				const maxHeading = 6
 				fmt.Fprintf(&b, "%s %s\n\n", strings.Repeat("#", min(max(t.Level, 1), maxHeading)), label)
 			}
 		}
+
 		for _, text := range p.Text {
 			fmt.Fprintln(&b, text)
 		}
+
 		if p.Recognition != "" {
 			fmt.Fprintln(&b, p.Recognition)
 		}
 	}
+
 	return b.String()
 }
 

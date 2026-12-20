@@ -34,13 +34,16 @@ type ExitError struct {
 	Err  error
 }
 
+// Error returns the message of the wrapped error, or "exit status N" when there is none.
 func (e *ExitError) Error() string {
 	if e.Err == nil {
 		return fmt.Sprintf("exit status %d", e.Code)
 	}
+
 	return e.Err.Error()
 }
 
+// Unwrap returns the wrapped error.
 func (e *ExitError) Unwrap() error { return e.Err }
 
 // Usage marks err as a usage error: exit code 2.
@@ -48,6 +51,7 @@ func Usage(err error) error {
 	if err == nil {
 		return nil
 	}
+
 	return &ExitError{Code: CodeUsage, Err: err}
 }
 
@@ -71,12 +75,15 @@ func ExitCode(err error) int {
 	if errors.Is(err, ErrTerminated) {
 		return CodeTerminated
 	}
+
 	if errors.Is(err, ErrInterrupted) || errors.Is(err, context.Canceled) {
 		return CodeInterrupted
 	}
+
 	if exit, ok := errors.AsType[*ExitError](err); ok {
 		return exit.Code
 	}
+
 	switch {
 	case errors.Is(err, port.ErrNotebookUnavailable), errors.Is(err, port.ErrRenderUnavailable):
 		return CodeUnavailable
@@ -111,6 +118,7 @@ func isCobraUsage(err error) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -131,11 +139,14 @@ func Interrupted(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if errors.Is(context.Cause(ctx), ErrTerminated) {
 		return ErrTerminated
 	}
+
 	if errors.Is(context.Cause(ctx), ErrInterrupted) {
 		return ErrInterrupted
 	}
+
 	return err
 }

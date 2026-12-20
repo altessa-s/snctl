@@ -22,7 +22,9 @@ type Store struct {
 func (s *Store) Secret(_ context.Context, n port.SecretName) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	v, ok := s.values[n]
+
 	return v, ok, nil
 }
 
@@ -30,10 +32,13 @@ func (s *Store) Secret(_ context.Context, n port.SecretName) (string, bool, erro
 func (s *Store) Save(_ context.Context, n port.SecretName, v string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.values == nil {
 		s.values = map[port.SecretName]string{}
 	}
+
 	s.values[n] = v
+
 	return nil
 }
 
@@ -41,7 +46,9 @@ func (s *Store) Save(_ context.Context, n port.SecretName, v string) error {
 func (s *Store) Forget(_ context.Context, n port.SecretName) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	delete(s.values, n)
+
 	return nil
 }
 
@@ -56,7 +63,9 @@ type Items struct {
 func (i *Items) Get(service, account string) (string, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+
 	v, ok := i.values[service+"\x00"+account]
+
 	return v, ok, i.Err
 }
 
@@ -64,13 +73,17 @@ func (i *Items) Get(service, account string) (string, bool, error) {
 func (i *Items) Put(service, account, _, value string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+
 	if i.Err != nil {
 		return i.Err
 	}
+
 	if i.values == nil {
 		i.values = map[string]string{}
 	}
+
 	i.values[service+"\x00"+account] = value
+
 	return nil
 }
 
@@ -78,9 +91,12 @@ func (i *Items) Put(service, account, _, value string) error {
 func (i *Items) Delete(service, account string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+
 	if i.Err != nil {
 		return i.Err
 	}
+
 	delete(i.values, service+"\x00"+account)
+
 	return nil
 }

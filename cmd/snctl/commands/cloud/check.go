@@ -16,8 +16,11 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
+// check returns the command that runs live read checks against the cloud session and, with --write, a transfer
+// self-test in a new folder.
 func check(env *cliutil.Env) *cobra.Command {
 	var write bool
+
 	cmd := &cobra.Command{Use: "check", Short: "Run live read checks; --write tests transfers in a new folder", GroupID: "debug",
 		Long: `Check the selected cloud session and live read operations without changing
 cloud data. --write itself authorizes a transfer self-test in a unique new
@@ -42,12 +45,15 @@ command fail.`,
 				if step.Detail != "" {
 					name += ": " + step.Detail
 				}
+
 				return stream.Row(output.Row{JSON: step, Cells: []output.Cell{output.Text(step.Status),
 					output.Text(elapsed(time.Duration(step.Duration))), output.Text(name)}})
 			})
+
 			return errors.Join(err, stream.End(nil))
 		}}
 	cmd.Flags().BoolVar(&write, "write", false, "create a unique folder under Note, test transfers, and clean up only created entries")
+
 	return cmd
 }
 
@@ -67,6 +73,7 @@ func elapsed(d time.Duration) string {
 	default:
 		d = d.Round(time.Second)
 		minutes := d.Truncate(time.Minute)
+
 		return fmt.Sprintf("%dm%02ds", int(minutes/time.Minute), int((d-minutes)/time.Second))
 	}
 }

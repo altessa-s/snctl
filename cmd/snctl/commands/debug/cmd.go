@@ -36,7 +36,9 @@ without reading secret values or contacting the cloud.`,
 			if err != nil {
 				return err
 			}
+
 			p := svc.Paths
+
 			return env.Emit(cmd, output.Result{JSON: p, Doc: output.Doc{output.Record{Fields: []output.Field{
 				{Key: "config_file", Value: output.Path(p.ConfigFile)}, {Key: "config_root", Value: output.Path(p.ConfigRoot)},
 				{Key: "profile_dir", Value: output.Path(p.ProfileDir)}, {Key: "token_file", Value: output.Path(p.TokenFile)},
@@ -44,5 +46,6 @@ without reading secret values or contacting the cloud.`,
 			}}}})
 		}})
 	cmd.AddCommand(cacheCommands(env))
+
 	return cmd
 }

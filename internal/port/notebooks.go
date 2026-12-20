@@ -159,15 +159,19 @@ func (d OverlayDiagnostics) Warnings() []string {
 	if d.SheetsDropped != 0 || d.HighlightsDropped != 0 {
 		warnings = append(warnings, fmt.Sprintf("overlay dropped %d sheets and %d highlights", d.SheetsDropped, d.HighlightsDropped))
 	}
+
 	if d.AllAnnotationsDropped {
 		warnings = append(warnings, "overlay dropped all annotations")
 	}
+
 	if d.NoPairsAgree {
 		warnings = append(warnings, "overlay source geometry does not agree with any annotation pairs")
 	}
+
 	if d.SignatureFields != 0 {
 		warnings = append(warnings, "overlay changes follow source PDF signatures; signatures are not validated")
 	}
+
 	return warnings
 }
 

@@ -27,7 +27,9 @@ var spec = port.ServiceSpec{ //nolint:gochecknoglobals // a fixed test value
 // environment, at load and again after a failure.
 func TestLaunchAgent(t *testing.T) {
 	t.Parallel()
+
 	data := autostart.LaunchAgent(spec, "/logs/out")
+
 	var plist struct {
 		Dict struct {
 			Inner []string `xml:",any"`
@@ -36,6 +38,7 @@ func TestLaunchAgent(t *testing.T) {
 	if err := xml.Unmarshal(data, &plist); err != nil {
 		t.Fatalf("%v\n%s", err, data)
 	}
+
 	text := string(data)
 	for _, want := range []string{
 		"<key>Label</key>\n\t<string>io.altessa.snctl.mirror</string>",
@@ -49,6 +52,7 @@ func TestLaunchAgent(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
 	}
+
 	if strings.Contains(string(autostart.LaunchAgent(port.ServiceSpec{Program: "/r"}, "/o")), "EnvironmentVariables") {
 		t.Error("an empty environment was written")
 	}
@@ -58,6 +62,7 @@ func TestLaunchAgent(t *testing.T) {
 // them.
 func TestSystemdUnit(t *testing.T) {
 	t.Parallel()
+
 	text := string(autostart.SystemdUnit(spec))
 	for _, want := range []string{
 		`ExecStart="/Users/me/My Apps/snctl" "mirror" "run" "--service"`,
@@ -70,6 +75,7 @@ func TestSystemdUnit(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
 	}
+
 	odd := string(autostart.SystemdUnit(port.ServiceSpec{Program: `/a"b\c$d`, Env: map[string]string{"RMCTL_CONFIG_DIR": `/x$y"z`}}))
 	if !strings.Contains(odd, `ExecStart="/a\"b\\c$$d"`) {
 		t.Error(odd)
@@ -84,14 +90,17 @@ func TestSystemdUnit(t *testing.T) {
 // console at the user's logon, hidden, and restarts it on failure.
 func TestTaskXML(t *testing.T) {
 	t.Parallel()
+
 	data := autostart.TaskXML(port.ServiceSpec{Program: `C:\Program Files\snctl\snctl.exe`, Args: []string{"mirror", "run", "--service"}}, `PC\me`)
 	if len(data)%2 != 0 || binary.LittleEndian.Uint16(data) != 0xfeff {
 		t.Fatal("no UTF-16 byte order mark")
 	}
+
 	units := make([]uint16, 0, len(data)/2)
 	for i := 2; i < len(data); i += 2 {
 		units = append(units, binary.LittleEndian.Uint16(data[i:]))
 	}
+
 	text := string(utf16.Decode(units))
 	for _, want := range []string{
 		`<?xml version="1.0" encoding="UTF-16"?>`,
@@ -115,8 +124,11 @@ func TestTaskXML(t *testing.T) {
 	}
 }
 
+// TestWindowsQuote pins that WindowsQuote leaves plain words alone and quotes empty arguments, spaces and embedded
+// quotes, doubling backslashes only where they precede a quote.
 func TestWindowsQuote(t *testing.T) {
 	t.Parallel()
+
 	for in, want := range map[string]string{
 		"plain":            "plain",
 		"":                 `""`,
@@ -131,8 +143,11 @@ func TestWindowsQuote(t *testing.T) {
 	}
 }
 
+// TestStableExecutable pins that StableExecutable maps a Homebrew Cellar path of snctl to the version-free opt path
+// when that path exists, and leaves any other path unchanged.
 func TestStableExecutable(t *testing.T) {
 	t.Parallel()
+
 	there := func(p string) bool { return p == filepath.FromSlash("/opt/homebrew/opt/snctl/bin/snctl") }
 	for in, want := range map[string]string{
 		"/opt/homebrew/Cellar/snctl/1.2.3/bin/snctl":          filepath.FromSlash("/opt/homebrew/opt/snctl/bin/snctl"),

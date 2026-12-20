@@ -44,7 +44,18 @@ linters:
     - dupl
     - gocyclo
     - gocognit
+    - godoclint
+    - wsl_v5
   settings:
+    godoclint:
+      default: none
+      enable: [require-doc, start-with-name]
+      options:
+        require-doc:
+          ignore-exported: false
+          ignore-unexported: false
+        start-with-name:
+          include-unexported: true
     lll:
       line-length: 156
     gocyclo:

@@ -22,9 +22,12 @@ func TestTryLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		t.Cleanup(func() { _ = f.Close() })
+
 		return f
 	}
+
 	first, second := open(), open()
 	if busy, err := flock.TryLock(first); busy || err != nil {
 		t.Fatal(busy, err)
@@ -35,9 +38,11 @@ func TestTryLock(t *testing.T) {
 	if err := flock.Unlock(first); err != nil {
 		t.Fatal(err)
 	}
+
 	if busy, err := flock.TryLock(second); busy || err != nil {
 		t.Fatal(busy, err)
 	}
+
 	_ = first.Close()
 	if _, err := flock.TryLock(first); err == nil {
 		t.Fatal("a closed file was locked")
