@@ -26,5 +26,6 @@ func renameNoReplace(from, to string) error {
 	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EINVAL):
 		return checkThenRename(from, to)
 	}
+
 	return pathErr(from, err)
 }

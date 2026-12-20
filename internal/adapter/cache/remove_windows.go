@@ -12,7 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Open bodies remain eligible for eviction when a later operation retries.
+// openBodyError reports a sharing or lock violation. An open body remains eligible for eviction when a later
+// operation retries.
 func openBodyError(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }

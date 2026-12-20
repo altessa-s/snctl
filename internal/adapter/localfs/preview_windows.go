@@ -27,11 +27,14 @@ func (f Files) PreviewDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+
 	dir := f.Dir
 	if dir == "" {
 		dir = os.TempDir()
 	}
+
 	apiDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
@@ -45,21 +48,26 @@ func (f Files) PreviewDir() (string, error) {
 			apiDir = `\\?\` + apiDir
 		}
 	}
+
 	const attempts = 100
 	for range attempts {
 		base := "snctl-preview-" + rand.Text()
 		name := filepath.Join(dir, base)
+
 		p, nameErr := windows.UTF16PtrFromString(filepath.Join(apiDir, base))
 		if nameErr != nil {
 			return "", nameErr
 		}
+
 		err = windows.CreateDirectory(p, &sa)
 		if err == nil {
 			return name, nil
 		}
+
 		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 			return "", &os.PathError{Op: "mkdir", Path: name, Err: err}
 		}
 	}
+
 	return "", &os.PathError{Op: "mkdirtemp", Path: dir, Err: os.ErrExist}
 }

@@ -27,12 +27,15 @@ func (shell) Open(_ context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+
 	file, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
+
 	if err = windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
+
 	return nil
 }

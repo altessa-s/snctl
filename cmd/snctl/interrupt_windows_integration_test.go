@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// prepareInterrupt starts cmd in a new process group, so a console break event can target it alone.
 func prepareInterrupt(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 }

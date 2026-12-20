@@ -20,13 +20,16 @@ func renameNoReplace(from, to string) error {
 	if err != nil {
 		return err
 	}
+
 	dst, err := windows.UTF16PtrFromString(to)
 	if err != nil {
 		return err
 	}
+
 	err = windows.MoveFileEx(src, dst, 0)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) || errors.Is(err, windows.ERROR_FILE_EXISTS) {
 		return fs.ErrExist
 	}
+
 	return pathErr(from, err)
 }
