@@ -120,7 +120,8 @@ type tree struct {
 	watched map[string]bool
 }
 
-// spend counts one more directory or file watched, or is ErrTooMany.
+// spend records name as watched, charging the budget once per name, or is ErrTooMany when the set would grow past
+// the budget.
 func (t tree) spend(name string) error {
 	if t.budget <= 0 {
 		return nil
@@ -203,6 +204,7 @@ func (t tree) created(name string) error {
 	if info, err := os.Lstat(name); err == nil && info.IsDir() {
 		return t.add(name)
 	}
+
 	// kqueue watches each file made in a directory it watches.
 	return t.spend(name)
 }
