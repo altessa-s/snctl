@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/altessa-s/snctl/cmd/snctl/commands/clitest"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -65,19 +67,12 @@ func TestExecJobDescendants(t *testing.T) {
 
 			var pid uint64
 
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) {
+			if !clitest.Eventually(t, 2*time.Second, func() bool {
 				data, _ := os.ReadFile(pidFile)
-
 				pid, _ = strconv.ParseUint(strings.TrimSpace(string(data)), 10, 32)
-				if pid != 0 {
-					break
-				}
 
-				time.Sleep(10 * time.Millisecond)
-			}
-
-			if pid == 0 {
+				return pid != 0
+			}) {
 				t.Fatal("descendant did not start")
 			}
 

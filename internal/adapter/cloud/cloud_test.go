@@ -80,15 +80,15 @@ func TestAdapterOperations(t *testing.T) {
 
 				switch api {
 				case 0:
-					c.session = &fakeSessionAPI{err: failure, failAt: name}
+					c.session = &fakeSessionAPI{scripted{err: failure, failAt: name}}
 				case 1:
-					c.device = &fakeDeviceAPI{err: failure, failAt: name}
+					c.device = &fakeDeviceAPI{scripted{err: failure, failAt: name}}
 				case 2:
-					c.web = &fakeWebAPI{err: failure, failAt: name}
+					c.web = &fakeWebAPI{scripted{err: failure, failAt: name}}
 				case 3:
-					c.tasks = &fakeTasksAPI{err: failure, failAt: name}
+					c.tasks = &fakeTasksAPI{scripted{err: failure, failAt: name}}
 				case 4:
-					c.digests = &fakeDigestsAPI{err: failure, failAt: name}
+					c.digests = &fakeDigestsAPI{scripted{err: failure, failAt: name}}
 				}
 
 				err := op(c)
@@ -110,9 +110,9 @@ func TestAdapterMissingAndInvalid(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	c := synthetic()
-	c.device = &fakeDeviceAPI{empty: true}
-	c.tasks = &fakeTasksAPI{empty: true}
-	c.digests = &fakeDigestsAPI{empty: true}
+	c.device = &fakeDeviceAPI{scripted{empty: true}}
+	c.tasks = &fakeTasksAPI{scripted{empty: true}}
+	c.digests = &fakeDigestsAPI{scripted{empty: true}}
 
 	for _, op := range []func() error{
 		func() error { _, err := c.Stat(ctx, "absent"); return err }, func() error { _, err := c.EditTask(ctx, "absent", port.TaskEdit{}); return err },

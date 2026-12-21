@@ -58,17 +58,20 @@ func TestBothRemovalChoicesAndUnannotatedConflict(t *testing.T) {
 func TestDocumentChanges(t *testing.T) {
 	for _, operation := range []string{"move", "rename", "recycle", "delete"} {
 		for _, ext := range []string{".pdf", ".epub"} {
-			for _, mode := range []string{"success", "dry", "decline", "document-failure", "mark-failure", "orphan-target", "document-target"} {
+			modes := []string{"success", "dry", "decline", "document-failure", "mark-failure"}
+			if operation == "move" || operation == "rename" {
+				// Only a move or rename has a target that can be occupied.
+				modes = append(modes, "orphan-target", "document-target")
+			}
+
+			for _, mode := range modes {
 				t.Run(operation+ext+mode, func(t *testing.T) {
 					source, target := "DOCUMENT/Document/a"+ext, "DOCUMENT/Document/b"+ext
 					d := porttest.NewDrive(&porttest.NotebookFiles{}, map[string]string{source: "pdf", source + ".mark": "mark"})
 
 					moving := operation == "move" || operation == "rename"
-					if mode == "orphan-target" || mode == "document-target" {
-						if !moving {
-							t.Skip("move conflict")
-						}
 
+					if mode == "orphan-target" || mode == "document-target" {
 						name := target + ".mark"
 						if mode == "document-target" {
 							name = target

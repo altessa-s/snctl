@@ -12,18 +12,24 @@ import (
 	sncloud "github.com/altessa-s/sncloud-go"
 )
 
-// fakeSessionAPI stands in for the library session calls. It records each call by name and returns f.err for the
-// call named in failAt, or for every call when failAt is empty. It never talks to a server.
-type fakeSessionAPI struct {
-	err    error
-	calls  []string
+// scripted is the shared script of the library fakes: it records each call by name and fails the call named in failAt,
+// or every call when failAt is empty, with err. empty asks a fake for empty results, and task is a fixed task the
+// task and digest fakes return. No fake talks to a server.
+type scripted struct {
+	// err is the failure the script returns.
+	err error
+	// calls are the names of the calls made, in order.
+	calls []string
+	// failAt names the one call that fails; empty fails them all.
 	failAt string
-	empty  bool
-	task   sncloud.Task
+	// empty asks for empty results.
+	empty bool
+	// task is the task a fake hands back.
+	task sncloud.Task
 }
 
 // call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeSessionAPI) call(name string) error {
+func (f *scripted) call(name string) error {
 	f.calls = append(f.calls, name)
 	if f.failAt == "" || f.failAt == name {
 		return f.err
@@ -31,6 +37,10 @@ func (f *fakeSessionAPI) call(name string) error {
 
 	return nil
 }
+
+// fakeSessionAPI stands in for the library session calls on the script of scripted: each call is recorded by name and
+// returns err when it is the one named in failAt, or always when failAt is empty.
+type fakeSessionAPI struct{ scripted }
 
 // LogIn records the call and returns LoggedIn together with the scripted error.
 func (f *fakeSessionAPI) LogIn(ctx context.Context, account, password string, country *int) (sncloud.LoginOutcome, error) {
@@ -86,23 +96,7 @@ func (f *fakeSessionAPI) Close() error {
 
 // fakeDeviceAPI stands in for the library device-file calls and returns fixed entries (a Note folder and
 // Note/sample.txt) with the error scripted as in fakeSessionAPI.
-type fakeDeviceAPI struct {
-	err    error
-	calls  []string
-	failAt string
-	empty  bool
-	task   sncloud.Task
-}
-
-// call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeDeviceAPI) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.failAt == "" || f.failAt == name {
-		return f.err
-	}
-
-	return nil
-}
+type fakeDeviceAPI struct{ scripted }
 
 // List returns the Note folder and Note/sample.txt, or nothing when empty is set, with the scripted error.
 func (f *fakeDeviceAPI) List(ctx context.Context, name string, recursive bool) ([]sncloud.DeviceEntry, error) {
@@ -177,23 +171,7 @@ func (f *fakeDeviceAPI) WithSyncLock(ctx context.Context, body func(context.Cont
 
 // fakeWebAPI stands in for the library web calls (account, trash, listings) and returns fixed values with the error
 // scripted as in fakeSessionAPI.
-type fakeWebAPI struct {
-	err    error
-	calls  []string
-	failAt string
-	empty  bool
-	task   sncloud.Task
-}
-
-// call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeWebAPI) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.failAt == "" || f.failAt == name {
-		return f.err
-	}
-
-	return nil
-}
+type fakeWebAPI struct{ scripted }
 
 // User returns the user named Reader with the scripted error.
 func (f *fakeWebAPI) User(ctx context.Context) (sncloud.User, error) {
@@ -254,23 +232,7 @@ func (f *fakeWebAPI) Restore(ctx context.Context, ids []sncloud.FileID) error {
 
 // fakeTasksAPI stands in for the library task calls and returns fixed lists and tasks with the error scripted as in
 // fakeSessionAPI. Its tasks carry recurrence, links and a reminder so that edits can be checked to keep them.
-type fakeTasksAPI struct {
-	err    error
-	calls  []string
-	failAt string
-	empty  bool
-	task   sncloud.Task
-}
-
-// call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeTasksAPI) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.failAt == "" || f.failAt == name {
-		return f.err
-	}
-
-	return nil
-}
+type fakeTasksAPI struct{ scripted }
 
 // Lists returns one list titled Reading, or nothing when empty is set, with the scripted error.
 func (f *fakeTasksAPI) Lists(ctx context.Context) ([]sncloud.TaskList, error) {
@@ -345,23 +307,7 @@ func (f *fakeTasksAPI) Delete(ctx context.Context, id string) error {
 
 // fakeDigestsAPI stands in for the library digest calls and returns fixed groups, tags and digests with ID 30, with
 // the error scripted as in fakeSessionAPI.
-type fakeDigestsAPI struct {
-	err    error
-	calls  []string
-	failAt string
-	empty  bool
-	task   sncloud.Task
-}
-
-// call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeDigestsAPI) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.failAt == "" || f.failAt == name {
-		return f.err
-	}
-
-	return nil
-}
+type fakeDigestsAPI struct{ scripted }
 
 // Groups returns one group named Reading, or nothing when empty is set, with the scripted error.
 func (f *fakeDigestsAPI) Groups(ctx context.Context) ([]sncloud.DigestGroup, error) {
@@ -481,21 +427,8 @@ func (f *fakeDigestsAPI) UploadHandwriting(ctx context.Context, file, name strin
 
 // fakeFeedAPI stands in for the library change feed and yields a single connected event.
 type fakeFeedAPI struct {
-	err    error
-	calls  []string
-	failAt string
-	empty  bool
-	task   sncloud.Task
-}
-
-// call records name and returns f.err if failAt is empty or equals name, otherwise nil.
-func (f *fakeFeedAPI) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.failAt == "" || f.failAt == name {
-		return f.err
-	}
-
-	return nil
+	// err is paired with the one change Watch yields.
+	err error
 }
 
 // Watch yields one connected change paired with f.err and then ends.

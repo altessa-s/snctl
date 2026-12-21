@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/altessa-s/snctl/cmd/snctl/commands/clitest"
 	"github.com/altessa-s/snctl/internal/adapter/secretfile"
 	"github.com/altessa-s/snctl/internal/clouddouble"
 	"github.com/altessa-s/snctl/internal/port"
@@ -90,13 +91,8 @@ func TestE2ESignalsLeaveRecordsConsistent(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			deadline := time.Now().Add(30 * time.Second)
-			for !stalled(c) {
-				if time.Now().After(deadline) {
-					t.Fatal("the stalled download never started")
-				}
-
-				time.Sleep(10 * time.Millisecond)
+			if !clitest.Eventually(t, 30*time.Second, func() bool { return stalled(c) }) {
+				t.Fatal("the stalled download never started")
 			}
 
 			if err := cmd.Process.Signal(tc.sig); err != nil {
@@ -184,13 +180,8 @@ func TestUploadSignalsReleaseLock(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			deadline := time.Now().Add(20 * time.Second)
-			for e.cloud.Count("/storage/upload") == 0 {
-				if time.Now().After(deadline) {
-					t.Fatal("upload never started")
-				}
-
-				time.Sleep(10 * time.Millisecond)
+			if !clitest.Eventually(t, 20*time.Second, func() bool { return e.cloud.Count("/storage/upload") != 0 }) {
+				t.Fatal("upload never started")
 			}
 
 			if err := cmd.Process.Signal(sig); err != nil {

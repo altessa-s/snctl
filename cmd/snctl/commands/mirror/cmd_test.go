@@ -41,6 +41,8 @@ type mirrors struct {
 	err     error
 	// block makes Run wait for its context, as a watch does.
 	block bool
+	// started, when set, is closed once Run has recorded its arguments.
+	started chan struct{}
 }
 
 // Add stores spec in added and returns it with the configured error. It keeps no mirror list.
@@ -64,6 +66,10 @@ func (m *mirrors) Run(ctx context.Context, sel port.MirrorSelection, opts port.M
 	m.mu.Lock()
 	m.sel, m.opts = sel, opts
 	m.mu.Unlock()
+
+	if m.started != nil {
+		close(m.started)
+	}
 
 	for _, p := range m.passes {
 		on(p)
@@ -322,31 +328,36 @@ func TestRunRefusesFlags(t *testing.T) {
 	}
 }
 
-// A watch runs until it is stopped, which is an interruption.
+// TestRunWatch pins that a watch runs until it is stopped, which is an interruption, and passes the poll and rescan
+// intervals on. The run is stopped once the fake has started it, or after a deadline that fails the test.
 func TestRunWatch(t *testing.T) {
 	t.Parallel()
 
-	m := &mirrors{block: true}
+	m := &mirrors{block: true, started: make(chan struct{})}
 	ctx, cancel := context.WithCancelCause(t.Context())
+	errNeverStarted := errors.New("the watch never started")
 
 	go func() {
-		for {
-			m.mu.Lock()
-			watching := m.opts.Watch
-			m.mu.Unlock()
-
-			if watching {
-				cancel(cliutil.ErrInterrupted)
-				return
-			}
-
-			time.Sleep(time.Millisecond) //nolint:forbidigo // waits for the command to start its run
+		select {
+		case <-m.started:
+			cancel(cliutil.ErrInterrupted)
+		case <-time.After(10 * time.Second):
+			cancel(errNeverStarted)
 		}
 	}()
 
 	r := run(t, m, &service{}, clitest.Options{Context: ctx}, "mirror", "run", "--all", "--watch", "--poll", "1s", "--debounce", "0s", "--rescan", "1h")
-	if r.Code != cliutil.CodeInterrupted || m.opts.Poll != time.Second || m.opts.Rescan != time.Hour {
-		t.Fatalf("%+v %+v", r, m.opts)
+
+	m.mu.Lock()
+	opts := m.opts
+	m.mu.Unlock()
+
+	if errors.Is(context.Cause(ctx), errNeverStarted) {
+		t.Fatal(errNeverStarted)
+	}
+
+	if r.Code != cliutil.CodeInterrupted || !opts.Watch || opts.Poll != time.Second || opts.Rescan != time.Hour {
+		t.Fatalf("%+v %+v", r, opts)
 	}
 }
 

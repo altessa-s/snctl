@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/altessa-s/snctl/cmd/snctl/commands/clitest"
 	"github.com/altessa-s/snctl/internal/clouddouble"
 )
 
@@ -120,19 +121,11 @@ if len(os.Args)>2{time.Sleep(time.Hour)}}`
 
 			defer func() { _ = cmd.Process.Kill() }()
 
-			deadline := time.Now().Add(20 * time.Second)
-
-			for {
+			if !clitest.Eventually(t, 20*time.Second, func() bool {
 				body, _ := os.ReadFile(output)
-				if strings.Contains(string(body), "profile=e2e") {
-					break
-				}
-
-				if time.Now().After(deadline) {
-					t.Fatal("handler did not receive batch")
-				}
-
-				time.Sleep(10 * time.Millisecond)
+				return strings.Contains(string(body), "profile=e2e")
+			}) {
+				t.Fatal("handler did not receive batch")
 			}
 
 			start := time.Now()

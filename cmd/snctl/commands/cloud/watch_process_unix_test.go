@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/altessa-s/snctl/cmd/snctl/commands/clitest"
 )
 
 // TestExecStopsDescendants starts a shell that leaves a background sleep running, cancels it by timeout and by context,
@@ -43,24 +45,17 @@ func TestExecStopsDescendants(t *testing.T) {
 				done <- err
 			}()
 
-			deadline := time.Now().Add(5 * time.Second)
-
 			var pid int
 
-			for time.Now().Before(deadline) {
+			if !clitest.Eventually(t, 5*time.Second, func() bool {
 				data, _ := os.ReadFile(pidFile)
-
 				pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-				if pid != 0 {
-					break
-				}
 
-				time.Sleep(10 * time.Millisecond)
-			}
-
-			if pid == 0 {
+				return pid != 0
+			}) {
 				t.Fatal("descendant did not start")
 			}
+
 			defer syscall.Kill(pid, syscall.SIGKILL)
 
 			if !timeout {
@@ -76,31 +71,29 @@ func TestExecStopsDescendants(t *testing.T) {
 				t.Fatal("command did not stop")
 			}
 
-			deadline = time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) {
-				if syscall.Kill(pid, 0) == syscall.ESRCH {
-					return
-				}
-				// A reparented zombie has stopped but awaits the system reaper.
-				if runtime.GOOS == "linux" {
-					// Minimal CI containers may have neither ps nor a reaping PID 1.
-					stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-					if err == nil && procStatIsZombie(string(stat)) {
-						return
-					}
-				} else {
-					stat, _ := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-					if strings.HasPrefix(strings.TrimSpace(string(stat)), "Z") {
-						return
-					}
-				}
-
-				time.Sleep(10 * time.Millisecond)
+			if !clitest.Eventually(t, 5*time.Second, func() bool { return gone(t, pid) }) {
+				t.Fatal("descendant survived cancellation")
 			}
-
-			t.Fatal("descendant survived cancellation")
 		})
 	}
+}
+
+// gone reports whether process pid has exited: it no longer exists, or it is a reparented zombie that has stopped and
+// awaits the system reaper.
+func gone(t *testing.T, pid int) bool {
+	if syscall.Kill(pid, 0) == syscall.ESRCH {
+		return true
+	}
+
+	if runtime.GOOS == "linux" {
+		// Minimal CI containers may have neither ps nor a reaping PID 1.
+		stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+		return err == nil && procStatIsZombie(string(stat))
+	}
+
+	stat, _ := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+
+	return strings.HasPrefix(strings.TrimSpace(string(stat)), "Z")
 }
 
 // procStatIsZombie reports whether a /proc/<pid>/stat line gives the state Z, after skipping the parenthesized command name.
@@ -160,18 +153,8 @@ func TestExecCancellationSendsTERM(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runCommand(cmd) }()
 
-	deadline := time.Now().Add(5 * time.Second)
-
-	for {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatal("command did not become ready")
-		}
-
-		time.Sleep(10 * time.Millisecond)
+	if !clitest.Eventually(t, 5*time.Second, func() bool { _, err := os.Stat(ready); return err == nil }) {
+		t.Fatal("command did not become ready")
 	}
 
 	cancel()
