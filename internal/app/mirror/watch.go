@@ -108,10 +108,13 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 		}
 	}
 
-	var watched atomic.Bool
+	var (
+		watched atomic.Bool
+		notes   watchNotes
+	)
 
 	wg.Go(func() { e.listen(ctx, trigger) })
-	wg.Go(func() { e.watchDir(ctx, spec.Dir, rescan, &watched, trigger) })
+	wg.Go(func() { e.watchDir(ctx, spec.Dir, rescan, &watched, &notes, trigger) })
 	// The directory as it is before the first pass: looked at here, not by
 	// the polling goroutine once it gets to run, a change made right after
 	// that pass would already be part of what the polling compares with,
@@ -126,6 +129,10 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 		p := e.pass(ctx, spec, opts, root)
 		if ctx.Err() != nil {
 			return nil
+		}
+
+		if note, ok := notes.take(); ok {
+			p.Actions = append(p.Actions, note)
 		}
 
 		on(p)
@@ -261,15 +268,23 @@ func (e *Engine) listen(ctx context.Context, trigger func()) {
 // below the directory, watched says while it watches. A watcher that
 // cannot start, or stops, calls trigger, since it may have missed changes,
 // and is tried again every rescan interval; meanwhile poll looks at the
-// directory.
-func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration, watched *atomic.Bool, trigger func()) {
+// directory. Its failures go to notes, which keeps the first and each new
+// reason, not every retry that fails the same way.
+func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration, watched *atomic.Bool, notes *watchNotes, trigger func()) {
 	for {
-		_ = e.dirs.Watch(ctx, dir, pruned, func() { watched.Store(true) }, trigger) //nolint:errcheck // polling stands in
+		err := e.dirs.Watch(ctx, dir, pruned, func() {
+			watched.Store(true)
+			notes.recovered()
+		}, trigger)
 
 		watched.Store(false)
 
 		if ctx.Err() != nil {
 			return
+		}
+
+		if err != nil {
+			notes.failed(err)
 		}
 
 		trigger()
@@ -278,6 +293,59 @@ func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration,
 			return
 		}
 	}
+}
+
+// watchNotes carries the file watcher's failures from its goroutine to the
+// watch loop, which reports them with the next pass.
+type watchNotes struct {
+	// mu guards the fields below.
+	mu sync.Mutex
+	// last is the message of the failure reported last; a retry failing
+	// with the same message is not reported again.
+	last string
+	// pending is the warning the next pass reports, when ready is set.
+	pending port.MirrorAction
+	// ready is set while pending has not been reported yet.
+	ready bool
+}
+
+// failed records err unless it says what the failure reported last said.
+func (n *watchNotes) failed(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if err.Error() == n.last {
+		return
+	}
+
+	// The reason goes in Detail: a warning is not a failed action.
+	n.last = err.Error()
+	n.pending = port.MirrorAction{Kind: port.MirrorWarning,
+		Detail: "the file watcher stopped (" + n.last + "); looking at the directory every poll interval instead"}
+	n.ready = true
+}
+
+// recovered forgets the failure reported last once the watcher runs again, so the same failure after a recovery is
+// reported anew.
+func (n *watchNotes) recovered() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.last = ""
+}
+
+// take returns the warning waiting to be reported, once.
+func (n *watchNotes) take() (port.MirrorAction, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if !n.ready {
+		return port.MirrorAction{}, false
+	}
+
+	n.ready = false
+
+	return n.pending, true
 }
 
 // poll calls trigger when a look at the clock comes much later than due

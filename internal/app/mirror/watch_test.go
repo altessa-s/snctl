@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -200,8 +201,9 @@ func TestPollingFallbackRescanAndSleepJump(t *testing.T) {
 }
 
 // TestWatchFallbackRetriesAndLock pins that watchDir triggers when the directory watcher fails and again after the
-// rescan wait, and that waitLock reports ErrMirrorBusy while another handle holds the directory and takes the lock
-// after it is released.
+// rescan wait, that it notes the failure once for repeated retries, again for a new reason and again for the same reason
+// after the watcher recovered, that the note is a warning with the reason in its detail and no error, and that waitLock
+// reports ErrMirrorBusy while another handle holds the directory and takes the lock after it is released.
 func TestWatchFallbackRetriesAndLock(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -214,11 +216,13 @@ func TestWatchFallbackRetriesAndLock(t *testing.T) {
 
 	triggered := make(chan struct{}, 5)
 
+	var notes watchNotes
+
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 
-		f.e.watchDir(ctx, f.dir, time.Minute, &atomic.Bool{}, func() { triggered <- struct{}{} })
+		f.e.watchDir(ctx, f.dir, time.Minute, &atomic.Bool{}, &notes, func() { triggered <- struct{}{} })
 	}()
 
 	receive(t, triggered)
@@ -227,6 +231,29 @@ func TestWatchFallbackRetriesAndLock(t *testing.T) {
 	receive(t, triggered)
 	cancel()
 	receive(t, done)
+
+	// Two failures with one message make one warning.
+	if note, ok := notes.take(); !ok || note.Kind != port.MirrorWarning || note.Err != nil || !strings.Contains(note.Detail, errBoom.Error()) {
+		t.Fatalf("first watcher failure = %+v, %v", note, ok)
+	}
+
+	if note, ok := notes.take(); ok {
+		t.Fatalf("a repeated failure was reported again: %+v", note)
+	}
+
+	notes.failed(errors.New("another reason"))
+
+	if note, ok := notes.take(); !ok || !strings.Contains(note.Detail, "another reason") {
+		t.Fatalf("a new reason = %+v, %v", note, ok)
+	}
+
+	notes.recovered()
+	notes.failed(errors.New("another reason"))
+
+	if note, ok := notes.take(); !ok || !strings.Contains(note.Detail, "another reason") {
+		t.Fatalf("the same reason after a recovery = %+v, %v", note, ok)
+	}
+
 	ctx, cancel = context.WithCancel(t.Context())
 
 	root, err := f.e.disk.OpenMirror(ctx, f.dir)

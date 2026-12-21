@@ -262,9 +262,15 @@ func emitPass(em output.Emitter, p port.MirrorPass) {
 	row(end, p.Ended)
 }
 
-// summary says what a pass came to.
+// summary says what a pass came to. Warnings are reported on their own rows and are not counted as actions.
 func summary(p port.MirrorPass) string {
-	done := len(p.Actions)
+	done := 0
+
+	for _, a := range p.Actions {
+		if a.Kind != port.MirrorWarning {
+			done++
+		}
+	}
 
 	var parts []string
 
