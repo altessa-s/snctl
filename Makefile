@@ -74,10 +74,43 @@ test-verbose:
 test-coverage: coverage
 bench:
 	$(GO) test -run '^$$' -bench . -benchmem ./...
-fuzz-seed:
-	$(GO) test -run '^Fuzz' ./...
-fuzz:
-	$(GO) test ./cmd/snctl/commands/cliutil -run '^$$' -fuzz '^FuzzMaskJSON$$' -fuzztime=30s
+# Fuzzing: FUZZTIME is the budget of one target, FUZZPKG restricts the sweep
+# (e.g. FUZZPKG=./internal/adapter/config). go test -fuzz takes one target per
+# package per run, so make fuzz walks every target. The recipes read both from
+# the environment, quoted, after fuzz-inputs checked them against allowlists.
+FUZZTIME ?= 30s
+FUZZPKG ?= ./...
+export FUZZTIME FUZZPKG
+
+fuzz-inputs fuzz-list fuzz-seed fuzz: SHELL := /bin/bash
+
+.PHONY: fuzz-inputs fuzz-list
+fuzz-inputs:
+	@[[ "$$FUZZTIME" =~ ^[0-9]{1,6}(ms|s|m|h|x)$$ ]] || { printf 'invalid FUZZTIME %q (a count of ms, s, m, h or x)\n' "$$FUZZTIME" >&2; exit 2; }
+	@[[ "$$FUZZPKG" =~ ^\./[A-Za-z0-9_./-]*$$ ]] || { printf 'invalid FUZZPKG %q (one ./ package pattern)\n' "$$FUZZPKG" >&2; exit 2; }
+fuzz-list: fuzz-inputs
+	@for d in $$($(GO) list -f '{{.Dir}}' "$$FUZZPKG"); do \
+	  rel="$${d#$(CURDIR)}"; rel="$${rel#/}"; rel="$${rel:-.}"; \
+	  for t in $$(cd "$$d" && $(GO) test -list '^Fuzz' . | grep '^Fuzz' || true); do printf '%s\t%s\n' "$$rel" "$$t"; done; \
+	done
+fuzz-seed: fuzz-inputs
+	$(GO) test -run '^Fuzz' "$$FUZZPKG"
+fuzz: fuzz-inputs
+	@dirs=$$($(GO) list -f '{{.Dir}}' "$$FUZZPKG") || exit 1; \
+	failed=""; \
+	for d in $$dirs; do \
+	  rel="$${d#$(CURDIR)}"; rel="$${rel#/}"; rel="$${rel:-.}"; \
+	  if ! list=$$(cd "$$d" && $(GO) test -list '^Fuzz' .); then failed="$$failed $$rel:(target discovery)"; continue; fi; \
+	  for t in $$(printf '%s\n' "$$list" | grep '^Fuzz' || true); do \
+	    printf '==> %s %s (%s)\n' "$$rel" "$$t" "$$FUZZTIME"; \
+	    (cd "$$d" && $(GO) test -run '^$$' -fuzz "^$$t$$" -fuzztime "$$FUZZTIME" .) || failed="$$failed $$rel:$$t"; \
+	  done; \
+	done; \
+	if [ -n "$$failed" ]; then \
+	  printf 'failing fuzz targets:%s\n' "$$failed"; \
+	  printf 'minimized reproducers were written to the package testdata/fuzz directories; commit them as regression seeds\n'; \
+	  exit 1; \
+	fi
 copyright:
 	$(GO) -C devtools build -o $(TOOLBIN)/go-copyright-checker github.com/altessa-s/go-copyright-checker
 	$(TOOLBIN)/go-copyright-checker check --fix .
