@@ -313,7 +313,7 @@ func TestOfflineUncachedPlanning(t *testing.T) {
 				}
 			case "mkdir -p":
 				// Mkdir has no dry-run API; its planning Stat must fail before creation.
-				_, err = svc.Mkdir(t.Context(), target+"/child", true)
+				_, err = svc.Mkdir(t.Context(), target+"/child", true, port.ChangeOptions{})
 			case "list":
 				_, err = c.List(t.Context(), target, false)
 			case "stat":
@@ -559,7 +559,7 @@ func TestFreshParentIdentityAndOfflineWriteChecks(t *testing.T) {
 	}
 	// A planning Stat's not-found value carries numeric ID zero. The service
 	// must treat that as absent, just like ListParentFresh's zero Entry.
-	if _, err = (files.Service{Cloud: c}).Mkdir(t.Context(), "DOCUMENT/Document/й/new/child", true); err != nil {
+	if _, err = (files.Service{Cloud: c}).Mkdir(t.Context(), "DOCUMENT/Document/й/new/child", true, port.ChangeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 

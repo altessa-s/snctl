@@ -295,7 +295,7 @@ func (r *run) load(ctx context.Context) error {
 			err = r.e.lock.WithSyncLock(ctx, func(ctx context.Context) error {
 				var makeErr error
 
-				top, makeErr = r.e.library.Mkdir(ctx, folder, true)
+				top, makeErr = r.e.library.Mkdir(ctx, folder, true, port.ChangeOptions{})
 
 				return makeErr
 			})

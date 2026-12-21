@@ -227,7 +227,7 @@ func TestVerifyEveryCreateAndMove(t *testing.T) {
 			case "put", "replace":
 				_, err = s.Put(t.Context(), port.PutRequest{Sources: []port.PutSource{{Path: "local.txt"}}, Destination: raceTarget}, port.UploadOptions{Replace: op == "replace"})
 			case "mkdir":
-				_, err = s.Mkdir(t.Context(), raceTarget, false)
+				_, err = s.Mkdir(t.Context(), raceTarget, false, port.ChangeOptions{})
 			case "mv", "rename":
 				_, err = s.MoveWithMarks(t.Context(), raceSource, raceTarget, op == "rename", port.ChangeOptions{})
 			}
@@ -582,7 +582,7 @@ func TestWriteBatchTracksMovesAndDeletes(t *testing.T) {
 	s, d := raceService()
 
 	err := s.WithWriteBatch(t.Context(), func(ctx context.Context) error {
-		if _, err := s.Mkdir(ctx, raceParent+"/new/child", true); err != nil {
+		if _, err := s.Mkdir(ctx, raceParent+"/new/child", true, port.ChangeOptions{}); err != nil {
 			return err
 		}
 
@@ -617,7 +617,10 @@ func TestWriteBatchRecheckFailure(t *testing.T) {
 	s, d := raceService()
 	d.failFresh = 1
 
-	err := s.WithWriteBatch(t.Context(), func(ctx context.Context) error { _, err := s.Mkdir(ctx, raceTarget, false); return err })
+	err := s.WithWriteBatch(t.Context(), func(ctx context.Context) error {
+		_, err := s.Mkdir(ctx, raceTarget, false, port.ChangeOptions{})
+		return err
+	})
 	if !errors.Is(err, port.ErrConflict) || mutationWrites(d.Drive) != 0 || len(d.fresh) != 1 {
 		t.Fatal(err, d.fresh, d.Calls)
 	}

@@ -128,7 +128,7 @@ func (r *run) align(ctx context.Context, id string, en *entry, c *port.Entry, f 
 		a := port.MirrorAction{Kind: port.MirrorMoveCloud, Path: en.Path, To: f.Path, Document: id}
 		if !r.opts.DryRun {
 			a.Err = r.e.lock.WithSyncLock(ctx, func(ctx context.Context) error {
-				_, err := r.e.library.Mkdir(ctx, path.Dir(target), true)
+				_, err := r.e.library.Mkdir(ctx, path.Dir(target), true, port.ChangeOptions{})
 				return err
 			})
 			a.Err = r.applied(a.Err, &a)

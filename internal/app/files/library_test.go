@@ -95,7 +95,7 @@ func TestParents(t *testing.T) {
 			f.FailAt, f.Failure = tc.fail, errors.New("failure")
 		}
 
-		_, err := (files.Service{Cloud: f}).Mkdir(t.Context(), tc.query, tc.parents)
+		_, err := (files.Service{Cloud: f}).Mkdir(t.Context(), tc.query, tc.parents, port.ChangeOptions{})
 		if (err != nil) != tc.wantErr {
 			t.Fatal(tc, err)
 		}
@@ -103,7 +103,7 @@ func TestParents(t *testing.T) {
 	// One snapshot serves every step of mkdir -p.
 	d := porttest.NewDrive(&porttest.NotebookFiles{}, map[string]string{"NOTE/Note/a.note": "a"})
 
-	e, err := (files.Service{Cloud: d}).Mkdir(t.Context(), "NOTE/Note/x/y/z", true)
+	e, err := (files.Service{Cloud: d}).Mkdir(t.Context(), "NOTE/Note/x/y/z", true, port.ChangeOptions{})
 	if err != nil || e.Path != "NOTE/Note/x/y/z" || d.Count("snapshot") != 1 || d.Count("mkdir") != 3 || d.Count("list") != 9 {
 		t.Fatal(e, err, d.Calls)
 	}
@@ -111,7 +111,10 @@ func TestParents(t *testing.T) {
 	d.Fail["snapshot"] = errors.New("listing failed")
 
 	for _, run := range []func() error{
-		func() error { _, err := (files.Service{Cloud: d}).Mkdir(t.Context(), "NOTE/Note/q", true); return err },
+		func() error {
+			_, err := (files.Service{Cloud: d}).Mkdir(t.Context(), "NOTE/Note/q", true, port.ChangeOptions{})
+			return err
+		},
 		func() error {
 			return (files.Service{Cloud: d}).Move(t.Context(), "NOTE/Note/a.note", "NOTE/Note/b.note")
 		},

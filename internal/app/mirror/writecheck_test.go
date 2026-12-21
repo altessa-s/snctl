@@ -23,8 +23,8 @@ type warningLibrary struct {
 }
 
 // Mkdir performs the call and joins the configured mkdir error to its result.
-func (l warningLibrary) Mkdir(ctx context.Context, p string, parents bool, opts ...port.ChangeOptions) (port.Entry, error) {
-	e, err := l.Library.Mkdir(ctx, p, parents, opts...)
+func (l warningLibrary) Mkdir(ctx context.Context, p string, parents bool, o port.ChangeOptions) (port.Entry, error) {
+	e, err := l.Library.Mkdir(ctx, p, parents, o)
 	return e, errors.Join(err, l.mkdir)
 }
 

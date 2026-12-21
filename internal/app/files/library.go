@@ -173,52 +173,15 @@ func sameMoveSource(ctx context.Context, cloud port.Files, source, existing port
 // Mkdir creates one folder, or with parents every missing folder down to it,
 // accepting folders already there. Planning shares one listing; confirmed
 // changes re-check parents and verify every created name with fresh listings.
-func (s Service) Mkdir(ctx context.Context, query string, parents bool, options ...port.ChangeOptions) (port.Entry, error) {
+func (s Service) Mkdir(ctx context.Context, query string, parents bool, o port.ChangeOptions) (port.Entry, error) {
 	cloud, err := s.view(ctx)
 	if err != nil {
 		return port.Entry{}, err
 	}
 
-	target := clean(query)
-	if !parents {
-		target, err = destinationName(ctx, cloud, target)
-		if err != nil {
-			return port.Entry{}, err
-		}
-	}
-
-	if target == "" {
-		return port.Entry{}, fmt.Errorf("%w: mkdir needs a folder path", port.ErrArgument)
-	}
-
-	var (
-		last  port.Entry
-		names []string
-	)
-
-	current := ""
-	for part := range strings.SplitSeq(target, "/") {
-		current = path.Join(current, part)
-		if !parents && current != target {
-			continue
-		}
-
-		e, statErr := cloud.Stat(ctx, current)
-		switch {
-		case statErr == nil && (!parents || !e.Folder):
-			return port.Entry{}, fmt.Errorf("%w: %q already exists", port.ErrConflict, current)
-		case statErr == nil:
-			current = e.Path
-			last = e
-		case !errors.Is(statErr, port.ErrNotFound):
-			return port.Entry{}, statErr
-		default:
-			names = append(names, current)
-		}
-	}
-
-	if len(names) == 0 {
-		return last, nil
+	target, last, names, err := planMkdir(ctx, cloud, query, parents)
+	if err != nil || len(names) == 0 {
+		return last, err
 	}
 
 	check, err := planCheck(ctx, cloud, names)
@@ -230,11 +193,6 @@ func (s Service) Mkdir(ctx context.Context, query string, parents bool, options 
 		if len(check.names[name]) > 0 {
 			return port.Entry{}, fmt.Errorf("%w: %s", port.ErrConflict, visibleEntries(check.names[name]))
 		}
-	}
-
-	var o port.ChangeOptions
-	if len(options) > 0 {
-		o = options[0]
 	}
 
 	if o.DryRun {
@@ -256,7 +214,58 @@ func (s Service) Mkdir(ctx context.Context, query string, parents bool, options 
 		return port.Entry{}, err
 	}
 
-	var written []port.Entry
+	return createFolders(ctx, cloud, names)
+}
+
+// planMkdir resolves the folder query names and walks down to it. It returns the target path, the deepest folder already there
+// (the result when nothing is missing) and the missing folders in creation order. Without parents only the target is looked at,
+// and it must be missing; with parents an existing file on the way is a conflict.
+func planMkdir(ctx context.Context, cloud port.Files, query string, parents bool) (target string, last port.Entry, names []string, err error) {
+	target = clean(query)
+	if !parents {
+		target, err = destinationName(ctx, cloud, target)
+		if err != nil {
+			return "", port.Entry{}, nil, err
+		}
+	}
+
+	if target == "" {
+		return "", port.Entry{}, nil, fmt.Errorf("%w: mkdir needs a folder path", port.ErrArgument)
+	}
+
+	current := ""
+	for part := range strings.SplitSeq(target, "/") {
+		current = path.Join(current, part)
+		if !parents && current != target {
+			continue
+		}
+
+		e, statErr := cloud.Stat(ctx, current)
+
+		switch {
+		case statErr == nil && (!parents || !e.Folder):
+			return "", port.Entry{}, nil, fmt.Errorf("%w: %q already exists", port.ErrConflict, current)
+		case statErr == nil:
+			current = e.Path
+			last = e
+		case !errors.Is(statErr, port.ErrNotFound):
+			return "", port.Entry{}, nil, statErr
+		default:
+			names = append(names, current)
+		}
+	}
+
+	return target, last, names, nil
+}
+
+// createFolders creates names in order and verifies every folder it wrote against fresh listings. The first failure stops it; the
+// folders already made are still verified, and the result is the last folder made.
+func createFolders(ctx context.Context, cloud port.Files, names []string) (port.Entry, error) {
+	var (
+		last    port.Entry
+		written []port.Entry
+		err     error
+	)
 
 	for _, name := range names {
 		last, err = cloud.Mkdir(ctx, name)
