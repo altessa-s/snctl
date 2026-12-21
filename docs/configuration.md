@@ -81,7 +81,7 @@ transfer staging files after use. Stdin uploads also stage there. No password
 environment variable is supported. `login --account` selects the account; later
 logins reuse the selected profile's stored account name. `--country-code` supplies
 a numeric telephone prefix. `--password-stdin` reads one line and never saves it.
-`--code` completes an emailed challenge after requesting its delivery.
+`--code` completes an emailed challenge.
 
 ## Secrets and migration
 
@@ -92,7 +92,7 @@ it requires mode 0600 on Unix and creates directories with mode 0700. Windows
 uses the user's filesystem ACLs; Unix mode checks do not describe those ACLs.
 
 On macOS, generic-password items use service `io.altessa.snctl` and accounts
-`<profile>/<secret name>`. Like rmctl, the adapter uses `go-keychain` v0.0.1
+`<profile>/<secret name>`. The adapter uses `go-keychain`
 through Security.framework in builds with cgo. Items explicitly disable
 synchronization and are accessible after first unlock on this device only.
 An existing item is replaced whole so foreign accessibility attributes cannot
@@ -106,8 +106,8 @@ then deletes the source. An occupied target requires `--replace`. Failure before
 source deletion restores overwritten target values; source-deletion failure
 leaves the copied values in the target and reports the partial cleanup.
 
-`--set-default` records the backend before clearing the source. As in rmctl,
-the config writer appends a new backend table; it refuses to overwrite an
+`--set-default` records the backend before clearing the source. The
+config writer appends a new backend table; it refuses to overwrite an
 existing, different profile backend, preserving comments and hand edits.
 Without `--set-default`, migration prints the configuration lines to apply.
 An environment override of the old backend must be unset or changed as well.
@@ -117,7 +117,7 @@ A fresh profile has nothing to migrate.
 
 Notebook commands use the same profile for cloud paths. An existing local file
 is preferred over a cloud path with the same spelling. Local files need no
-cloud session and remain usable under `--offline`. Choose an
+cloud session and work under `--offline`. Choose an
 unambiguous canonical cloud path if a local name collides.
 
 `-o` names a local destination and does not select an answer format.
@@ -151,7 +151,7 @@ briefly exceed a lowered budget until readers close their files. Online cache
 failures fall back to the cloud, with diagnostics under `-v`; offline commands
 exit 1 and name the cause.
 
-Supernote exposes no root hash or generation in sncloud-go v1.0.1. An online
+sncloud-go exposes no root hash or generation. An online
 library read takes one recursive listing and records it. A positive TTL trusts a
 listing confirmed less than that duration ago; its timestamp is not extended by
 cache hits. Writes and `sync` always list live and ignore TTL. Cloud file writes
@@ -164,7 +164,7 @@ retries discarding it when it next obtains the cache lock.
 File bodies are addressed by their cloud MD5, checked against both MD5 and size
 on every cache read, and dropped if damaged. Every library-file download checks
 the cache first, online too. Plain downloads do not populate it; `sync --files`, mirror snapshots
-and successful uploads retain bodies. Mirrors reuse verified originals and
+and successful uploads store bodies. Mirrors reuse verified originals and
 sidecars between drawing passes; the same budget and online fallback apply. Uploads use the local file, without an
 extra download, and count as recently used. Bodies larger than the budget are
 skipped, with a `-v` note. Folders have no bodies. Tasks, digests and digest handwriting have no
@@ -190,7 +190,7 @@ cache diagnostics refuse access rather than silently ignoring the flag.
 The listing records the endpoint URL without credentials or query and the saved
 account identifier. A different endpoint or account discards it for online
 reuse; offline reads exit 1 with `cached listing belongs to another
-endpoint/account; run sync`. Old listings without endpoint metadata also need
+endpoint/account; run sync`. Listings without endpoint metadata also need
 an online refresh.
 
 `logout`, and login when the endpoint or supplied account differs from the saved listing or account,
@@ -210,10 +210,9 @@ merge once under the cache lock on completion, partial failure or Ctrl-C, preser
 other processes' writes. Recognition metadata survives body eviction
 and counts as bookkeeping, outside the body budget. `debug cache clear` and
 session cache clearing remove it. `--no-cache` bypasses it completely.
-Readable `.note` downloads also retain their verified bodies under the ordinary
-per-body budget and LRU rules. Recognition scans also retain verified invalid
-`.note` bodies for later parsing attempts; ordinary invalid downloads keep their
-existing transfer behavior.
+Readable `.note` downloads also store their verified bodies under the ordinary
+per-body budget and LRU rules. Recognition scans also keep verified invalid
+`.note` bodies for later parsing attempts.
 
 ### config.toml
 
@@ -242,7 +241,7 @@ offline = true
 `--offline` makes no cloud request. A missing or damaged listing, absent path or
 missing body is an error naming what is missing (exit 1). A listing confirmed
 more than a day ago produces a warning. Offline does not authenticate or refresh
-a session. The following is the complete command classification:
+a session. Command classification:
 
 | Commands | Offline behavior |
 |---|---|
@@ -257,14 +256,14 @@ a session. The following is the complete command classification:
 | Help, `version`, completion script generation | Local informational commands; no cloud access |
 | Cloud-path completion | Cached listing and saved account identifier, even without `--offline`; no request |
 
-There are no `cat` or `export` commands in this version. Recycled items are
+There are no `cat` or `export` commands. Recycled items are
 absent from the device listing. They cannot be completed or synced; no `sync
 --all` flag pretends to include them.
 
 ## sync
 
-`snctl sync [path]` retains the listing. Supernote has no separate page files:
-`--files` retains every file body below the path (`/` by default), including
+`snctl sync [path]` stores the listing. Supernote has no separate page files:
+`--files` stores every file body below the path (`/` by default), including
 whole `.note` and `.mark` files needed by notebook commands. A single file path
 is accepted too. `--jobs N` defaults to 4 (0 selects the default).
 
@@ -298,7 +297,7 @@ snctl debug cache clear --all --yes
 
 `debug cache status [--all]` reports each profile's directory, bytes, body count,
 budget, source, confirmation time and removal count. `debug cache clear [--all]`
-names profiles in its confirmation and clears cache-owned data, retaining the
+names profiles in its confirmation and clears cache-owned data, keeping the
 lock and removal counter. `profile ls` and `profile info` show cache size and
 budget without a cloud request.
 
@@ -331,7 +330,7 @@ no_delete = true
 `name` is unique, 1–64 lower-case letters, digits, underscores or hyphens,
 starting with a letter or digit. `dir` is an absolute existing directory;
 `folder` is a cloud path from `/`, under NOTE/Note, NOTE/MyStyle, DOCUMENT/Document or another writable
-root. Server-specific type refusals remain pending upload failures. Missing cloud folders are created on the first real pass.
+root. A server refusal of a file type stays a pending upload failure. Missing cloud folders are created on the first real pass.
 `profile` binds the definition to that profile; without it the run's profile
 applies. `pull_new` renders cloud notebooks to `_annotated/`; `no_delete`
 detaches entries deleted on one side while keeping their surviving copies.
@@ -343,7 +342,7 @@ errors. Inline arrays can be read, but `mirror rm` refuses to rewrite them.
 profiles are conservatively treated as potentially overlapping any profile.
 The service rereads the file every 30 seconds. Its log is
 `<config dir>/logs/mirror.log`, rotated at 5 MiB with three older logs.
-The service retains SNCTL_CONFIG_DIR, SNCTL_CACHE_DIR, SNCTL_CONFIG_FILE,
+The service keeps SNCTL_CONFIG_DIR, SNCTL_CACHE_DIR, SNCTL_CONFIG_FILE,
 SNCTL_PROFILE, SNCTL_SECRETS, SNCTL_KEYCHAIN_SERVICE, SNCTL_CACHE_TTL and
 SNCTL_CACHE_BUDGET when set during installation.
 

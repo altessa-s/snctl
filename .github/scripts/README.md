@@ -23,7 +23,7 @@ Release setup, signing and package-manager scripts are described below.
 `dupl.sh` scans production sources at rmctl's 60-token threshold. Tests and
 generated files are excluded before scanning. `make dupl-check` fails on either
 clones or scanner diagnostics. The local commit hook delegates to the shared
-validator; no hook configuration was changed by this task.
+validator.
 
 ## Release packaging
 
@@ -31,5 +31,5 @@ The release scripts, supported targets, local dry runs, runtime and licence
 requirements, signing credentials and package-manager destinations are documented
 in [builds and releases](../../docs/releases.md). `test-release.sh` tests both
 formula and manifest variants using a fake release, plus the local macOS upload
-flow with fixture tools; it never publishes. CI releases Linux and Windows;
+flow with stub tools; it never publishes. CI releases Linux and Windows;
 `release-macos.sh` adds signed macOS archives locally and dispatches Homebrew.

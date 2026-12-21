@@ -4,9 +4,7 @@ Back to the [README](../README.md).
 
 These jobs target PowerShell 7.2 or later. Save the named scripts together in
 a directory such as `C:\Jobs\Supernote`. Run them from a PowerShell prompt
-before installing a shortcut or scheduled task. The scripts were run with
-PowerShell 7.4 on Windows 11 (arm64) against a private-cloud bench: from a
-prompt, from an Explorer Send To shortcut and from Task Scheduler.
+before installing a shortcut or scheduled task.
 
 ## Contents
 
@@ -188,7 +186,7 @@ Choose your logged-in user. On a laptop, open the task's **Conditions** tab
 and clear **Start the task only if the computer is on AC power**: with it
 set, a task started on battery stays Queued and never runs. Run the task
 once. Check Last Run Result
-and the backup directory. Each run verifies local bytes and retains removed
+and the backup directory. Each run verifies local bytes and keeps removed
 cloud files in `removed\`. See [backups](backups.md) for restore and pruning.
 
 ```powershell

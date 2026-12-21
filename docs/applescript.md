@@ -4,10 +4,7 @@ Back to the [README](../README.md).
 
 These macOS scripts send files from Finder and Mail and bring notebook content
 back to Preview, Notes or the clipboard. Install the helper once, then save
-the scripts you want in Script Editor. The scripts were run on macOS against
-a private-cloud bench, from Terminal, a LaunchAgent and a Folder Action, with
-their dialogs and Automation prompts answered by hand; the Mail script was
-compiled but not run.
+the scripts you want in Script Editor.
 
 ## Contents
 

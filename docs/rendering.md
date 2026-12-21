@@ -17,7 +17,7 @@ a checksum. No source is edited.
 | `--scale` | PNG/JPEG/SVG pixels per tablet unit; native range 1/64–8, default 1 |
 | `--quality` | JPEG quality 1–100; 0 selects Go's default 75 |
 | `--no-template` | Hide the stored background template |
-| `--no-text` | Omit the existing invisible recognition layer |
+| `--no-text` | Omit the invisible recognition layer |
 | `--source PDF` | Source PDF (local file or cloud path) for a single `.mark` overlay |
 | `--strict-images` | Refuse damaged image layers instead of skipping them |
 
@@ -59,10 +59,10 @@ Pass the document shown by `ls` directly to `render` or `open`. A unique sibling
 with its full name plus `.mark` is used exactly as if that sidecar were passed:
 `Report.pdf` selects `Report.pdf.mark`, and `Book.epub` selects `Book.epub.mark`.
 Output names, page numbers, `--page`, `--format`, `--source` and `-o` follow the
-sidecar's existing rules. Ambiguous sidecars fail with a conflict. Legacy
+sidecar's rules. Ambiguous sidecars fail with a conflict. Legacy
 stem-only `Report.mark` files must still be passed directly.
 
-PDF annotations overlay the sibling PDF. EPUB overlay remains unsupported:
+PDF annotations overlay the sibling PDF. EPUB overlay is unsupported:
 passing an EPUB with marks produces the same standalone annotation sheets and
 notice as passing its `.epub.mark` directly.
 
@@ -70,7 +70,7 @@ Without a sidecar, `open` copies the original PDF/EPUB into its private preview
 directory and opens the viewer. `open --no-marks` skips sidecar lookup and opens
 the original even when annotations exist. Stderr reports the missing or skipped
 annotations. Rendering options apply only when drawing annotations; original
-previews retain the document's bytes and report zero rendered pages.
+previews keep the document's bytes and report zero rendered pages.
 
 `render` without annotations fails with a not-found error explaining that there
 is nothing to render; use `snctl get DOCUMENT -o FILE` to download the original.
@@ -110,9 +110,9 @@ same private preview lifetime. Folder exports remain limited to `.note`/`.mark`.
 
 `--drawing-page painted` (default) frames the union of stored tiles, including
 transparent/damaged tiles; an empty drawing is 1×1. `--drawing-page canvas`
-clips to saved canvas dimensions centred on the viewport. **Only one real
-Atelier sample has been studied; viewport centre anchoring and scale semantics
-are inferred, not established format guarantees.** Layers composite in stored
+clips to saved canvas dimensions centred on the viewport. Viewport centre
+anchoring and scale semantics are inferred from a single Atelier sample and are
+not format guarantees. Layers composite in stored
 order, including the reference layer; unknown visibility flags are not guessed.
 
 `--scale` changes raster resolution for all three drawing formats, including PDF;
@@ -120,21 +120,20 @@ PDF physical size uses canvas PPI and stays fixed. SVG and PDF embed raster
 images. `--no-template` selects a transparent canvas instead of white;
 `--strict-images` refuses damaged/unsupported tiles instead of skipping them.
 Drawings reject JPEG, notebook `--page`, `--source`, `--quality` and `--no-text`.
-There is no separate DPI flag because snctl already uses scale.
+There is no DPI flag; use `--scale`.
 
 The format is a SQLite snapshot with PNG tiles. Supply a complete saved export;
 uncheckpointed WAL sidecars cannot be read or detected. Tile/render limits apply,
 and parsing is synchronous but bounded. Drawing inspection requires cgo and is
-available in lite builds; rendering requires a full build. Listings keep their
-existing file/folder classification. No drawing is modified.
+available in lite builds; rendering requires a full build. Drawings are never modified.
 
 ## Folder PDFs
 
-A folder is exported recursively as PDFs, retaining its folder hierarchy with
+A folder is exported recursively as PDFs, keeping its folder hierarchy with
 filesystem-safe names. Every member of a colliding PDF-name group gains an identifier suffix, independent of listing order. Windows device names and long components are made portable. `-j` /
 `--jobs` bounds concurrent notebooks, default 4. Failures are reported per
 document while other documents continue; any failure makes the command fail.
-`-a` / `--all` includes recycled notebooks. sncloud-go v1.0.1 does not expose
+`-a` / `--all` includes recycled notebooks. sncloud-go does not expose
 their original paths, so `render / --all` places them under `.trash`.
 A narrower folder with ambiguous recycled notebooks is refused with guidance
 to use the root. Recycled folders cannot be traversed through this library;
@@ -146,9 +145,8 @@ the record agrees and the output retains the source modification time. Missing
 hashes or timestamps, a missing/damaged record, missing outputs, changed options
 or edited output timestamps cause drawing again. Exports with skipped pages
 are not recorded. Completed draws merge atomically into the existing record; an
-interrupted run retains entries it did not reach. Runs that draw nothing do not
-rewrite the record. Missing outputs are discarded from the next saved record. Removed or renamed source files leave previous PDFs in place;
-there is no pruning in this phase. Folder exports reject page and image options.
+interrupted run keeps entries it did not reach. Runs that draw nothing do not
+rewrite the record. Missing outputs are discarded from the next saved record. Removed or renamed source files leave previous PDFs in place; there is no pruning. Folder exports reject page and image options.
 
 ## Preview lifetime
 
@@ -160,14 +158,14 @@ it after closing the viewer. Failed previews are removed when possible.
 
 ## Limits and build requirements
 
-snrender-go v1.0.2 overlays `.mark` annotations on a source PDF. A single-file
+snrender-go overlays `.mark` annotations on a source PDF. A single-file
 `render` or `open` automatically looks for the sibling PDF: `Report.pdf.mark`
 uses `Report.pdf`; a stem-only `Report.mark` looks for `Report.pdf`. If a PDF
 and EPUB share that stem, the legacy sidecar is ambiguous: render warns and
 draws standalone sheets. Rename it to `Report.pdf.mark` or pass `--source`
 to select the PDF. Cloud lookup
 uses the sidecar's canonical path. Missing
-sources retain transparent-sheet behavior. Other lookup/download failures are
+sources produce transparent sheets. Other lookup/download failures are
 reported, so an inaccessible PDF is not silently omitted.
 
 Use `--source <local file|cloud path>` to supply a different source PDF explicitly:
@@ -182,20 +180,20 @@ Existing local files take precedence for `--source`, including bare relative
 names such as `Report.pdf` and files without an extension. Siblings of local
 inputs are always local. Use a leading `/` and the full cloud path (for example,
 `/DOCUMENT/Document/Report.pdf`) to bypass a relative local namesake. Existing
-absolute local files remain accepted.
+absolute local files are accepted.
 
 An explicit source need not have a `.pdf` filename; its contents must be PDF.
 Explicit missing sources fail. EPUB overlay is unsupported. Overlays support
 whole-document PDF and PNG with `--page`; page numbers refer to the source PDF,
 including pages with no annotations. JPEG, SVG and image-directory overlays are
 refused with an options error. Without a source, stored-sheet selection and
-transparent PNG/SVG output remain available; JPEG uses a white background.
-Folder exports continue to draw standalone sheets and reject `--source`.
+transparent PNG/SVG output work; JPEG uses a white background.
+Folder exports draw standalone sheets and reject `--source`.
 
 Overlay PDF preserves the source's page objects and appends ink; standalone
 notebook PDF/SVG embeds page images. Diagnostics about dropped sheets/highlights,
 geometry disagreement and signatures appear on stderr and in an optional
-`warnings` array in JSON. Existing JSON fields remain unchanged; `sheets_only`
+`warnings` array in JSON. `sheets_only`
 is false for overlays. Signatures are not validated. Geometry and filenames
 cannot prove the source's identity.
 PDF and SVG embed page images rather than vector stroke contours. PDF can
@@ -230,8 +228,8 @@ bundle the runtime and all its notices; keep the archive files together.
 Lite (`norender`) requires neither the PDFium SDK nor its runtime.
 
 `make snctl` builds the full native binary when cgo is enabled.
-`make snctl-lite` uses `norender` and retains notebook reading. Distributed lite
+`make snctl-lite` uses `norender` and keeps notebook reading. Distributed lite
 builds enable cgo on macOS, Linux and Windows. See [builds and releases](releases.md)
 for runtimes and licences. `CGO_ENABLED=0` source builds omit both native
-libraries. Commands remain visible and explain missing capabilities with status
+libraries. Commands stay visible and explain missing capabilities with status
 5. `version --full` reports `render` and `notes`.

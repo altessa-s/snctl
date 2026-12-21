@@ -88,7 +88,7 @@ cloud but sends no write request, including no sync-lock request. Identical
 MD5 and size at a destination are always skipped. Different existing files are
 reported as `exists` (exit 4) unless `--replace`; a folder occupying a file's
 path fails. Other eligible files can still be uploaded. Backup identifiers are
-historical metadata, not identities the upload API can restore.
+metadata, not identities the upload API can restore.
 
 Unlike rmctl's archive import, Supernote cannot import an old identifier as a
 new copy in one library commit. Restoration uses the [upload rules](uploads.md):
