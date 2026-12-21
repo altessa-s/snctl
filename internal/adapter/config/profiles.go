@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -75,7 +76,8 @@ func profileDir(dir string) (bool, error) {
 }
 
 // ours reports whether e is a file snctl writes in a profile's directory:
-// the token file, or one being written in its place.
+// the token file, the lock file next to it that secretfile takes on every
+// save, or a token file being written in its place.
 func ours(e fs.DirEntry) bool {
 	if !e.Type().IsRegular() {
 		return false
@@ -83,7 +85,8 @@ func ours(e fs.DirEntry) bool {
 
 	name := e.Name()
 
-	return name == tokenFile || (strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
+	return name == tokenFile || name == tokenFile+".lock" ||
+		(strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
 }
 
 // DirExists reports whether dir is a directory.
@@ -166,7 +169,7 @@ var ErrProfileTables = errors.New("the profile's settings are not in tables of t
 // and the result must read back as the same settings without the profile's
 // before it replaces the file. removed is false when the file has no table
 // of the profile.
-func (w Writer) RemoveProfile(profile string) (removed bool, err error) {
+func (w Writer) RemoveProfile(ctx context.Context, profile string) (removed bool, err error) {
 	if !profileName.MatchString(profile) {
 		return false, fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
@@ -181,7 +184,7 @@ func (w Writer) RemoveProfile(profile string) (removed bool, err error) {
 		return false, lookErr
 	}
 
-	unlock, err := lockFile(w.Path)
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return false, err
 	}

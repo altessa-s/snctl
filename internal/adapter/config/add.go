@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 
 	"github.com/altessa-s/snctl/internal/domain"
@@ -13,7 +14,7 @@ import (
 
 // AddProfile appends a new profile while preserving comments and refusing
 // concurrent hand edits, as SetSecretsBackend does.
-func (w Writer) AddProfile(name, endpoint, backend string) error {
+func (w Writer) AddProfile(ctx context.Context, name, endpoint, backend string) error {
 	if !profileName.MatchString(name) {
 		return ErrProfile
 	}
@@ -32,7 +33,7 @@ func (w Writer) AddProfile(name, endpoint, backend string) error {
 		read = ReadFile
 	}
 
-	unlock, err := lockFile(w.Path)
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return err
 	}

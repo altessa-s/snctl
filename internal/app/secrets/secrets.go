@@ -132,7 +132,7 @@ func (s *Service) Migrate(ctx context.Context, to port.SecretsBackend, opts port
 	}
 
 	if opts.SetDefault {
-		path, cerr := s.config.SetSecretsBackend(s.profile, string(to))
+		path, cerr := s.config.SetSecretsBackend(ctx, s.profile, string(to))
 		if cerr != nil {
 			return port.SecretsMigration{}, errors.Join(cerr, restore(ctx, target, tokens, before))
 		}

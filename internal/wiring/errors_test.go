@@ -30,7 +30,7 @@ func TestProfileStoreErrors(t *testing.T) {
 		t.Fatal("invalid profile")
 	}
 
-	if err := p.Remove("../bad"); err == nil {
+	if err := p.Remove(t.Context(), "../bad"); err == nil {
 		t.Fatal("invalid profile")
 	}
 
@@ -50,7 +50,7 @@ func TestProfileStoreErrors(t *testing.T) {
 		t.Fatal("invalid config ignored")
 	}
 
-	if err := p.Remove("work"); err == nil {
+	if err := p.Remove(t.Context(), "work"); err == nil {
 		t.Fatal("invalid config ignored")
 	}
 

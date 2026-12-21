@@ -70,7 +70,7 @@ func Check(spec port.MirrorSpec) (port.MirrorSpec, error) {
 // the same name, or whose directory contains this one or lies inside it,
 // or of the same profile whose folder does, is refused: two mirrors over
 // one file would each take the other's changes for their own.
-func (s *Service) Add(_ context.Context, spec port.MirrorSpec) (port.MirrorSpec, error) {
+func (s *Service) Add(ctx context.Context, spec port.MirrorSpec) (port.MirrorSpec, error) {
 	if spec.Name == "" {
 		return spec, fmt.Errorf("%w: a mirror in config.toml has a name", port.ErrMirrorSpec)
 	}
@@ -99,7 +99,7 @@ func (s *Service) Add(_ context.Context, spec port.MirrorSpec) (port.MirrorSpec,
 		}
 	}
 
-	return spec, s.config.AddMirror(spec)
+	return spec, s.config.AddMirror(ctx, spec)
 }
 
 // overlap is why spec cannot be mirrored beside m, or nil: a directory
@@ -197,7 +197,7 @@ func (s *Service) state(spec port.MirrorSpec) port.MirrorState {
 }
 
 // Remove implements port.Mirrors.
-func (s *Service) Remove(_ context.Context, name string) (port.MirrorSpec, error) {
+func (s *Service) Remove(ctx context.Context, name string) (port.MirrorSpec, error) {
 	specs, err := s.config.Mirrors()
 	if err != nil {
 		return port.MirrorSpec{}, err
@@ -208,7 +208,7 @@ func (s *Service) Remove(_ context.Context, name string) (port.MirrorSpec, error
 			continue
 		}
 
-		removed, rerr := s.config.RemoveMirror(name)
+		removed, rerr := s.config.RemoveMirror(ctx, name)
 		if rerr == nil && !removed {
 			rerr = fmt.Errorf("%s: %w", name, port.ErrNoMirror)
 		}

@@ -218,23 +218,8 @@ func (s *Store) locked(ctx context.Context, body func() error) error {
 
 	const poll = 10 * time.Millisecond
 
-	for {
-		busy, err := flock.TryLock(f)
-		if err != nil {
-			return err
-		}
-
-		if !busy {
-			break
-		}
-
-		timer := time.NewTimer(poll)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
+	if err := flock.Wait(ctx, f, poll); err != nil {
+		return err
 	}
 
 	defer func() { _ = flock.Unlock(f) }()

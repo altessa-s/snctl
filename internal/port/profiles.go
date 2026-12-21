@@ -36,9 +36,9 @@ type ProfileSettings struct {
 type ProfileStore interface {
 	Names() ([]string, error)
 	Settings(string) (ProfileSettings, error)
-	Add(name, endpoint, backend string) error
+	Add(ctx context.Context, name, endpoint, backend string) error
 	Vaults(string) ([]SecretVault, error)
-	Remove(string) error
+	Remove(context.Context, string) error
 }
 
 // Profiles manages local profiles without contacting a cloud.

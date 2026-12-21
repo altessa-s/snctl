@@ -78,11 +78,11 @@ func TestAddProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 
 	w := config.Writer{Path: path}
-	if err := w.AddProfile("work", "http://private.example/", "file"); err != nil {
+	if err := w.AddProfile(t.Context(), "work", "http://private.example/", "file"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := w.AddProfile("home", "official", ""); err != nil {
+	if err := w.AddProfile(t.Context(), "home", "official", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +97,7 @@ func TestAddProfile(t *testing.T) {
 	}
 
 	for _, tt := range []struct{ name, endpoint, backend string }{{"work", "official", ""}, {"../bad", "official", ""}, {"bad", "ftp://x", ""}, {"bad", "official", "bad"}} {
-		if err := w.AddProfile(tt.name, tt.endpoint, tt.backend); err == nil {
+		if err := w.AddProfile(t.Context(), tt.name, tt.endpoint, tt.backend); err == nil {
 			t.Fatalf("accepted %+v", tt)
 		}
 	}
@@ -107,12 +107,12 @@ func TestAddProfile(t *testing.T) {
 	}
 
 	bad := config.Writer{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func(string) ([]byte, bool, error) { return nil, false, errors.New("read failed") }}
-	if err := bad.AddProfile("work", "official", ""); err == nil {
+	if err := bad.AddProfile(t.Context(), "work", "official", ""); err == nil {
 		t.Fatal("read failure ignored")
 	}
 
 	bad.Read = files(map[string]string{bad.Path: "not = valid toml"})
-	if err := bad.AddProfile("work", "official", ""); err == nil {
+	if err := bad.AddProfile(t.Context(), "work", "official", ""); err == nil {
 		t.Fatal("parse failure ignored")
 	}
 }

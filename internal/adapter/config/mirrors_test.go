@@ -30,17 +30,17 @@ func TestMirrorTables(t *testing.T) {
 	}
 
 	papers := config.Mirror{Name: "papers", Dir: filepath.Join(t.TempDir(), `My "Papers"\x`), Folder: "/Papers", Profile: "work", PullNew: true, NoDelete: true}
-	if err := w.AddMirror(papers); err != nil {
+	if err := w.AddMirror(t.Context(), papers); err != nil {
 		t.Fatal(err)
 	}
 
 	write(t, path, readFile(t, path)+"\n# the books\n[[mirror]]\nname = \"books\"\ndir = "+strconv.Quote(filepath.Join(t.TempDir(), "books"))+"\nfolder = \"/Books\" # by hand\n\n[cache]\nttl = \"5m\"\n")
 
-	if err := w.AddMirror(config.Mirror{Name: "tabs\tand\u007f", Dir: filepath.Join(t.TempDir(), "t"), Folder: "/T"}); err == nil {
+	if err := w.AddMirror(t.Context(), config.Mirror{Name: "tabs\tand\u007f", Dir: filepath.Join(t.TempDir(), "t"), Folder: "/T"}); err == nil {
 		t.Fatal("a name no mirror takes was added")
 	}
 
-	if err := w.AddMirror(config.Mirror{Name: "notes", Dir: filepath.Join(t.TempDir(), "n"), Folder: "/Notes"}); err != nil {
+	if err := w.AddMirror(t.Context(), config.Mirror{Name: "notes", Dir: filepath.Join(t.TempDir(), "n"), Folder: "/Notes"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,11 +49,11 @@ func TestMirrorTables(t *testing.T) {
 		t.Fatalf("%+v %v", mirrors, err)
 	}
 
-	if err = w.AddMirror(config.Mirror{Name: "books", Dir: filepath.Join(t.TempDir(), "x"), Folder: "/X"}); !errors.Is(err, config.ErrConfigEdit) {
+	if err = w.AddMirror(t.Context(), config.Mirror{Name: "books", Dir: filepath.Join(t.TempDir(), "x"), Folder: "/X"}); !errors.Is(err, config.ErrConfigEdit) {
 		t.Fatal(err)
 	}
 
-	removed, err := w.RemoveMirror("books")
+	removed, err := w.RemoveMirror(t.Context(), "books")
 	if err != nil || !removed {
 		t.Fatal(removed, err)
 	}
@@ -63,12 +63,12 @@ func TestMirrorTables(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 
-	if removed, err = w.RemoveMirror("books"); err != nil || removed {
+	if removed, err = w.RemoveMirror(t.Context(), "books"); err != nil || removed {
 		t.Fatal(removed, err)
 	}
 
 	for _, name := range []string{"papers", "notes"} {
-		if removed, err = w.RemoveMirror(name); err != nil || !removed {
+		if removed, err = w.RemoveMirror(t.Context(), name); err != nil || !removed {
 			t.Fatal(name, removed, err)
 		}
 	}
@@ -84,11 +84,11 @@ func TestRemoveTheOnlyMirror(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 
 	w := config.Writer{Path: path}
-	if err := w.AddMirror(config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); err != nil {
+	if err := w.AddMirror(t.Context(), config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if removed, err := w.RemoveMirror("a"); err != nil || !removed {
+	if removed, err := w.RemoveMirror(t.Context(), "a"); err != nil || !removed {
 		t.Fatal(removed, err)
 	}
 
@@ -123,7 +123,7 @@ func TestMirrorTablesRefused(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if _, err = (config.Writer{Path: path}).RemoveMirror("a"); !errors.Is(err, config.ErrMirrorTables) {
+				if _, err = (config.Writer{Path: path}).RemoveMirror(t.Context(), "a"); !errors.Is(err, config.ErrMirrorTables) {
 					t.Fatal(err)
 				}
 
@@ -139,7 +139,7 @@ func TestMirrorTablesRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	write(t, path, "not toml [")
 
-	if err := (config.Writer{Path: path}).AddMirror(config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); !errors.Is(err, config.ErrConfig) {
+	if err := (config.Writer{Path: path}).AddMirror(t.Context(), config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); !errors.Is(err, config.ErrConfig) {
 		t.Fatal(err)
 	}
 
@@ -148,7 +148,7 @@ func TestMirrorTablesRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := (config.Writer{Path: path, Read: read}).AddMirror(config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); !errors.Is(err, errBoom) {
+	if err := (config.Writer{Path: path, Read: read}).AddMirror(t.Context(), config.Mirror{Name: "a", Dir: filepath.Join(t.TempDir(), "a"), Folder: "/A"}); !errors.Is(err, errBoom) {
 		t.Fatal(err)
 	}
 }

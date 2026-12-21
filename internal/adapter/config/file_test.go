@@ -5,12 +5,14 @@
 package config_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/altessa-s/snctl/internal/adapter/config"
 )
@@ -157,7 +159,7 @@ func TestWriterAppendsAndKeepsComments(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snctl", "config.toml")
 	w := config.Writer{Path: path}
 	// A missing file is created with the profile's table alone.
-	if got, err := w.SetSecretsBackend("work", "keychain"); err != nil || got != path {
+	if got, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); err != nil || got != path {
 		t.Fatalf("%s %v", got, err)
 	}
 
@@ -181,11 +183,11 @@ func TestWriterAppendsAndKeepsComments(t *testing.T) {
 		t.Fatalf("mode %v, want %v", fi.Mode().Perm(), wantMode)
 	}
 	// The same choice again changes nothing; another one is refused.
-	if _, err := w.SetSecretsBackend("work", "keychain"); err != nil {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := w.SetSecretsBackend("work", "file"); !errors.Is(err, config.ErrConfigEdit) {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "file"); !errors.Is(err, config.ErrConfigEdit) {
 		t.Fatalf("err %v", err)
 	}
 	// A file with comments and other settings keeps every byte, and grows.
@@ -195,7 +197,7 @@ func TestWriterAppendsAndKeepsComments(t *testing.T) {
 	}
 
 	cw := config.Writer{Path: commented}
-	if _, err := cw.SetSecretsBackend("home", "keychain"); err != nil {
+	if _, err := cw.SetSecretsBackend(t.Context(), "home", "keychain"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -239,7 +241,7 @@ func TestWriterRefuses(t *testing.T) {
 		"bad backend":   {filepath.Join(dir, "x.toml"), "work", "vault"},
 		"empty backend": {filepath.Join(dir, "x.toml"), "work", ""},
 	} {
-		if _, err := (config.Writer{Path: tc.path}).SetSecretsBackend(tc.profile, tc.backend); err == nil {
+		if _, err := (config.Writer{Path: tc.path}).SetSecretsBackend(t.Context(), tc.profile, tc.backend); err == nil {
 			t.Errorf("%s: written", name)
 		}
 	}
@@ -250,7 +252,7 @@ func TestWriterRefuses(t *testing.T) {
 	}
 
 	failing := config.Writer{Path: "/x", Read: func(string) ([]byte, bool, error) { return nil, false, errors.New("io") }}
-	if _, err := failing.SetSecretsBackend("work", "file"); err == nil {
+	if _, err := failing.SetSecretsBackend(t.Context(), "work", "file"); err == nil {
 		t.Fatal("a read failure was ignored")
 	}
 
@@ -332,7 +334,7 @@ func TestSetSecretsBackendRefusesAConcurrentEdit(t *testing.T) {
 
 		return data, ok, err
 	}}
-	if _, err := w.SetSecretsBackend("work", "keychain"); !errors.Is(err, config.ErrConfigChanged) {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); !errors.Is(err, config.ErrConfigChanged) {
 		t.Fatalf("err %v", err)
 	}
 
@@ -357,7 +359,7 @@ func TestSetSecretsBackendRefusesAFileCreatedMeanwhile(t *testing.T) {
 
 		return nil, false, nil
 	}}
-	if _, err := w.SetSecretsBackend("work", "keychain"); !errors.Is(err, config.ErrConfigChanged) {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); !errors.Is(err, config.ErrConfigChanged) {
 		t.Fatalf("err %v", err)
 	}
 
@@ -372,25 +374,55 @@ func TestSetSecretsBackendLock(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 
-	release, err := config.LockFile(path)
+	release, err := config.LockFile(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	w := config.Writer{Path: path}
-	if _, err := w.SetSecretsBackend("work", "keychain"); !errors.Is(err, config.ErrConfigBusy) {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); !errors.Is(err, config.ErrConfigBusy) {
 		t.Fatalf("held lock: %v", err)
 	}
 
 	release()
 
-	if _, err := w.SetSecretsBackend("work", "keychain"); err != nil {
+	if _, err := w.SetSecretsBackend(t.Context(), "work", "keychain"); err != nil {
 		t.Fatalf("released lock: %v", err)
 	}
 
 	if got, _ := os.ReadFile(path); !strings.Contains(string(got), `backend = "keychain"`) {
 		t.Fatalf("%q", got)
 	}
+}
+
+// TestConfigLockFollowsTheContext pins that a caller whose context ends while another snctl holds the lock stops waiting at once
+// with the context's error instead of ErrConfigBusy, and that a context that has already ended still takes a free lock.
+func TestConfigLockFollowsTheContext(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+
+	release, err := config.LockFile(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	start := time.Now()
+	if _, err := (config.Writer{Path: path}).SetSecretsBackend(ctx, "work", "keychain"); !errors.Is(err, context.Canceled) ||
+		errors.Is(err, config.ErrConfigBusy) || time.Since(start) > time.Second {
+		t.Fatalf("cancelled wait = %v after %v", err, time.Since(start))
+	}
+
+	release()
+
+	unlock, err := config.LockFile(ctx, path)
+	if err != nil {
+		t.Fatalf("a free lock under an ended context: %v", err)
+	}
+
+	unlock()
 }
 
 // Putting a set-aside file back never overwrites a file that appeared in

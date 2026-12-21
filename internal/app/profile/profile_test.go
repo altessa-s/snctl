@@ -40,7 +40,7 @@ func (s store) Settings(name string) (port.ProfileSettings, error) {
 }
 
 // Add accepts any profile without storing it.
-func (s store) Add(string, string, string) error { return nil }
+func (s store) Add(context.Context, string, string, string) error { return nil }
 
 // Vaults returns the scripted vault, or an error when fail is "vaults".
 func (s store) Vaults(string) ([]port.SecretVault, error) {
@@ -52,7 +52,7 @@ func (s store) Vaults(string) ([]port.SecretVault, error) {
 }
 
 // Remove accepts any profile without deleting it.
-func (s store) Remove(string) error { return nil }
+func (s store) Remove(context.Context, string) error { return nil }
 
 // vault is a SecretVault fake that holds no secrets and returns err from Delete.
 type vault struct{ err error }

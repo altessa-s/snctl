@@ -85,6 +85,68 @@ type cloudServices struct {
 	Feed    port.Feed
 }
 
+// openedCache is the disk cache a run uses: none under NoCache, and with the reconcile failure when it was found
+// unusable and invalidated.
+type openedCache struct {
+	// cache is the profile's disk cache, or nil under NoCache.
+	cache port.FileCache
+	// failure is why the cache failed to reconcile, or nil when it is usable.
+	failure error
+}
+
+// openCache opens the profile's disk cache and reconciles it with its index, unless NoCache asks for none or the run
+// only completes words. A cache that fails to reconcile is an error offline; online it is invalidated, logged and
+// returned with the failure, and the run goes on without it.
+func openCache(ctx context.Context, opts Options, cfg config.Config) (openedCache, error) {
+	if opts.NoCache {
+		return openedCache{}, nil
+	}
+
+	disk := cacheStore(cfg)
+	if opts.Completion {
+		return openedCache{cache: disk}, nil
+	}
+
+	cacheErr := disk.Reconcile(ctx)
+	if cacheErr == nil {
+		return openedCache{cache: disk}, nil
+	}
+
+	if cfg.Offline {
+		return openedCache{}, cacheErr
+	}
+
+	staleCtx, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_ = disk.Invalidate(staleCtx)
+
+	if opts.Log != nil {
+		_, _ = fmt.Fprintf(opts.Log, "cache unavailable: %v\n", cacheErr)
+	}
+
+	return openedCache{cache: disk, failure: cacheErr}, nil
+}
+
+// libraryServices returns the file service and the notebook service over client, wired to each other: uploads ask
+// the notebook service for recognition text, and the client hands it every body it downloads. The recognition index
+// comes from cache when it keeps one.
+func libraryServices(client *cloud.Client, cache port.FileCache) (files.Service, notebooks.Service) {
+	fetch := files.Service{Account: client, Cloud: client, Local: localfs.Files{}, Disk: localfs.Files{}, Lock: client}
+
+	var recognitionIndex port.RecognitionIndex
+	if cache != nil {
+		recognitionIndex, _ = cache.(port.RecognitionIndex)
+	}
+
+	noteService := notebooks.Service{Index: recognitionIndex, Fetch: fetch, Cloud: client, Files: localfs.Files{}, Reader: notes.Reader{},
+		Renderer: renderer.Renderer{}, Opener: opener.New()}
+	fetch.Recognition = noteService.BatchRecognition
+	client.SetBodyObserver(noteService.ObserveBody)
+
+	return fetch, noteService
+}
+
 // Build resolves settings without reading any secret values.
 func Build(ctx context.Context, opts Options) (Services, error) {
 	opts.Context = ctx
@@ -115,33 +177,12 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 
 	client.SetSyncLockState(localfs.SyncLockState{Path: filepath.Join(cfg.ConfigDir, "sync-lock")})
 
-	var (
-		diskCache    port.FileCache
-		cacheFailure error
-	)
-
-	if !opts.NoCache {
-		disk := cacheStore(cfg)
-		if !opts.Completion {
-			if cacheErr := disk.Reconcile(ctx); cacheErr != nil {
-				if cfg.Offline {
-					return Services{}, cacheErr
-				}
-
-				cacheFailure = cacheErr
-				staleCtx, cancel := context.WithCancel(ctx)
-				cancel()
-
-				_ = disk.Invalidate(staleCtx)
-
-				if opts.Log != nil {
-					_, _ = fmt.Fprintf(opts.Log, "cache unavailable: %v\n", cacheErr)
-				}
-			}
-		}
-
-		diskCache = disk
+	opened, err := openCache(ctx, opts, cfg)
+	if err != nil {
+		return Services{}, err
 	}
+
+	diskCache, cacheFailure := opened.cache, opened.failure
 
 	ttl := cfg.TTL
 	if !opts.ReadOnly {
@@ -163,17 +204,7 @@ func Build(ctx context.Context, opts Options) (Services, error) {
 
 	completion.SetCache(diskCache, true, 0, clock.Real().Now, nil)
 
-	fetch := files.Service{Account: client, Cloud: client, Local: localfs.Files{}, Disk: localfs.Files{}, Lock: client}
-
-	var recognitionIndex port.RecognitionIndex
-	if clientCache != nil {
-		recognitionIndex, _ = clientCache.(port.RecognitionIndex)
-	}
-
-	noteService := notebooks.Service{Index: recognitionIndex, Fetch: fetch, Cloud: client, Files: localfs.Files{}, Reader: notes.Reader{},
-		Renderer: renderer.Renderer{}, Opener: opener.New()}
-	fetch.Recognition = noteService.BatchRecognition
-	client.SetBodyObserver(noteService.ObserveBody)
+	fetch, noteService := libraryServices(client, clientCache)
 	engine := mirror.NewEngine(mirror.Deps{Cloud: client, Upload: fetch, Library: fetch, Files: localfs.Files{}, Disk: localfs.Files{}, Notes: noteService,
 		Feed: client, Dirs: fswatch.New(), Timer: mirrorTimer{}, Lock: client, Profile: cfg.Profile,
 		LibraryVersions: notes.LibraryVersion + "/" + renderer.LibraryVersion,
@@ -296,8 +327,8 @@ func (p profileStore) Settings(name string) (port.ProfileSettings, error) {
 }
 
 // Add adds a profile with the endpoint and secrets backend.
-func (p profileStore) Add(name, endpoint, backend string) error {
-	return (config.Writer{Path: p.cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).AddProfile(name, endpoint, backend)
+func (p profileStore) Add(ctx context.Context, name, endpoint, backend string) error {
+	return (config.Writer{Path: p.cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).AddProfile(ctx, name, endpoint, backend)
 }
 
 // Vaults returns the file and keychain secret vaults of the named profile, the configured backend first.
@@ -328,14 +359,14 @@ func (p profileStore) Vaults(name string) ([]port.SecretVault, error) {
 }
 
 // Remove clears the profile's cache, deletes the files snctl keeps in its directory and drops its config entry.
-func (p profileStore) Remove(name string) error {
+func (p profileStore) Remove(ctx context.Context, name string) error {
 	cfg, err := p.config(name)
 	if err != nil {
 		return err
 	}
 
 	if !p.opts.NoCache {
-		if clearErr := cacheStore(cfg).Clear(p.cacheContext()); clearErr != nil {
+		if clearErr := cacheStore(cfg).Clear(ctx); clearErr != nil {
 			return clearErr
 		}
 	}
@@ -344,7 +375,7 @@ func (p profileStore) Remove(name string) error {
 		return err
 	}
 
-	_, err = (config.Writer{Path: cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).RemoveProfile(name)
+	_, err = (config.Writer{Path: cfg.ConfigFile, Read: p.opts.Read, Env: p.opts.Env}).RemoveProfile(ctx, name)
 
 	return err
 }

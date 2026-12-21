@@ -49,13 +49,13 @@ func (m mirrorConfig) Mirrors() ([]port.MirrorSpec, error) {
 }
 
 // AddMirror implements port.MirrorConfig.
-func (m mirrorConfig) AddMirror(spec port.MirrorSpec) error {
-	return m.writer.AddMirror(config.Mirror(spec))
+func (m mirrorConfig) AddMirror(ctx context.Context, spec port.MirrorSpec) error {
+	return m.writer.AddMirror(ctx, config.Mirror(spec))
 }
 
 // RemoveMirror implements port.MirrorConfig.
-func (m mirrorConfig) RemoveMirror(name string) (bool, error) {
-	return m.writer.RemoveMirror(name)
+func (m mirrorConfig) RemoveMirror(ctx context.Context, name string) (bool, error) {
+	return m.writer.RemoveMirror(ctx, name)
 }
 
 // engines implements port.MirrorEngines: the run's own engine for its

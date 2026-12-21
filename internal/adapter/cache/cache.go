@@ -80,8 +80,8 @@ func (s *Store) locked(ctx context.Context, body func() error) error {
 		return err
 	}
 
-	if err := waitLock(ctx, func() (bool, error) { return flock.TryLock(f) }); err != nil {
-		return err
+	if err := flock.Wait(ctx, f, lockPoll); err != nil {
+		return busyError(ctx, err)
 	}
 
 	defer func() { _ = flock.Unlock(f) }()
@@ -97,11 +97,21 @@ func (s *Store) locked(ctx context.Context, body func() error) error {
 	return body()
 }
 
-// waitLock calls try until it takes the lock or ctx ends.
+// busyError reports a lock wait that failed: a wait the context ended is
+// the cache being busy, anything else is the lock's own failure.
+func busyError(ctx context.Context, err error) error {
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("profile cache is busy: %w", err)
+	}
+
+	return err
+}
+
+// waitLock calls try until it takes the in-process lock or ctx ends.
 func waitLock(ctx context.Context, try func() (bool, error)) error {
 	for {
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("profile cache is busy: %w", err)
+			return busyError(ctx, err)
 		}
 
 		busy, err := try()

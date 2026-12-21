@@ -59,7 +59,7 @@ func TestCacheLocalFailures(t *testing.T) {
 		t.Fatal("bad name")
 	}
 
-	if err := p.Remove("../bad"); err == nil {
+	if err := p.Remove(t.Context(), "../bad"); err == nil {
 		t.Fatal("bad removal")
 	}
 
@@ -87,7 +87,7 @@ func TestCacheLocalFailures(t *testing.T) {
 		t.Fatal("blocked profile cache")
 	}
 
-	if err := p.Remove(cfg.Profile); err == nil {
+	if err := p.Remove(t.Context(), cfg.Profile); err == nil {
 		t.Fatal("blocked remove")
 	}
 

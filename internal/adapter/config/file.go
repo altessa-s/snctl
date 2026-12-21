@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -229,7 +230,7 @@ func (Writer) SecretsLines(profile, backend string) string {
 // SetSecretsBackend appends the profile's backend to the file, creating it
 // when missing, and checks that the result reads back to that backend
 // before it replaces the file.
-func (w Writer) SetSecretsBackend(profile, backend string) (string, error) {
+func (w Writer) SetSecretsBackend(ctx context.Context, profile, backend string) (string, error) {
 	if !profileName.MatchString(profile) {
 		return "", fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
@@ -243,7 +244,7 @@ func (w Writer) SetSecretsBackend(profile, backend string) (string, error) {
 		read = ReadFile
 	}
 
-	unlock, err := lockFile(w.Path)
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return "", err
 	}
@@ -292,8 +293,9 @@ const (
 // processes never edit the configuration at once. The lock is the system's
 // (flock, LockFileEx): it is released when the holder exits, however it
 // exits, so there is no stale lock to judge or take over, and nobody can
-// release another process's lock. The lock file itself stays.
-func lockFile(path string) (func(), error) {
+// release another process's lock. The lock file itself stays. A lock still
+// busy after lockWait is ErrConfigBusy; ctx ending first returns its error.
+func lockFile(ctx context.Context, path string) (func(), error) {
 	lock := path + ".lock"
 	if err := os.MkdirAll(filepath.Dir(lock), dirMode); err != nil {
 		return nil, err
@@ -304,23 +306,24 @@ func lockFile(path string) (func(), error) {
 		return nil, err
 	}
 
-	deadline := time.Now().Add(lockWait) //nolint:forbidigo // a lock's wait is wall time, not the library's clock
+	wait, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
 
-	for {
-		busy, err := flock.TryLock(f)
-		switch {
-		case err != nil:
-			_ = f.Close()
-			return nil, fmt.Errorf("lock %s: %w", lock, err)
-		case !busy:
-			return func() { _ = flock.Unlock(f); _ = f.Close() }, nil
-		case time.Now().After(deadline): //nolint:forbidigo // see above
-			_ = f.Close()
-			return nil, fmt.Errorf("%s: %w", path, ErrConfigBusy)
-		}
+	err = flock.Wait(wait, f, lockPoll)
 
-		time.Sleep(lockPoll)
+	switch {
+	case err == nil:
+		return func() { _ = flock.Unlock(f); _ = f.Close() }, nil
+	case ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
+		// Only lockWait ran out: another snctl still holds the lock.
+		err = fmt.Errorf("%s: %w", path, ErrConfigBusy)
+	default:
+		err = fmt.Errorf("lock %s: %w", lock, err)
 	}
+
+	_ = f.Close()
+
+	return nil, err
 }
 
 // separator keeps the appended table on lines of its own.

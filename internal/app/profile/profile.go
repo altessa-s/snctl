@@ -89,7 +89,7 @@ func (s *Service) Add(ctx context.Context, name, endpoint, backend string) error
 		return port.ErrProfileExists
 	}
 
-	return s.store.Add(name, endpoint, backend)
+	return s.store.Add(ctx, name, endpoint, backend)
 }
 
 // Remove clears both vaults before removing settings. An inaccessible
@@ -126,5 +126,5 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 		}
 	}
 
-	return s.store.Remove(name)
+	return s.store.Remove(ctx, name)
 }

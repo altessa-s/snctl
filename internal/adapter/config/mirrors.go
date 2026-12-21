@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -88,8 +89,8 @@ func Mirrors(path string, read ReadFunc) ([]Mirror, error) {
 // missing; every other line stays as a person wrote it, and the result
 // must read back as the same settings with the mirror added before it
 // replaces the file.
-func (w Writer) AddMirror(m Mirror) error {
-	return w.edit(func(data []byte, current File) ([]byte, File, error) {
+func (w Writer) AddMirror(ctx context.Context, m Mirror) error {
+	return w.edit(ctx, func(data []byte, current File) ([]byte, File, error) {
 		for _, have := range current.Mirrors {
 			if have.Name == m.Name {
 				return nil, File{}, fmt.Errorf("%w: mirror %s is already defined", ErrConfigEdit, m.Name)
@@ -107,8 +108,8 @@ func (w Writer) AddMirror(m Mirror) error {
 // header and key lines go, every other line stays, and the result must
 // read back as the same settings without the mirror. removed is false when
 // the file defines no such mirror.
-func (w Writer) RemoveMirror(name string) (removed bool, err error) {
-	err = w.edit(func(data []byte, current File) ([]byte, File, error) {
+func (w Writer) RemoveMirror(ctx context.Context, name string) (removed bool, err error) {
+	err = w.edit(ctx, func(data []byte, current File) ([]byte, File, error) {
 		i := slices.IndexFunc(current.Mirrors, func(m Mirror) bool { return m.Name == name })
 		if i < 0 {
 			return nil, File{}, nil
@@ -136,13 +137,13 @@ func (w Writer) RemoveMirror(name string) (removed bool, err error) {
 
 // edit changes the file under its lock: change returns the new bytes and
 // the settings they must read back as, or nil bytes for no change.
-func (w Writer) edit(change func(data []byte, current File) ([]byte, File, error)) error {
+func (w Writer) edit(ctx context.Context, change func(data []byte, current File) ([]byte, File, error)) error {
 	read := w.Read
 	if read == nil {
 		read = ReadFile
 	}
 
-	unlock, err := lockFile(w.Path)
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return err
 	}

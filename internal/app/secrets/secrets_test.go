@@ -112,7 +112,7 @@ type config struct {
 func (c *config) Override() (string, string, bool) { return "SNCTL_SECRETS", c.env, c.env != "" }
 
 // SetSecretsBackend records profile=backend, or returns the scripted failure, and returns a fixed config path.
-func (c *config) SetSecretsBackend(profile, backend string) (string, error) {
+func (c *config) SetSecretsBackend(_ context.Context, profile, backend string) (string, error) {
 	if c.fail != nil {
 		return "", c.fail
 	}

@@ -159,10 +159,10 @@ type MirrorConfig interface {
 	// Mirrors are the mirrors defined, in file order.
 	Mirrors() ([]MirrorSpec, error)
 	// AddMirror appends a mirror's table and leaves every other line.
-	AddMirror(spec MirrorSpec) error
+	AddMirror(ctx context.Context, spec MirrorSpec) error
 	// RemoveMirror takes the mirror's table out; removed is false when
 	// there was none.
-	RemoveMirror(name string) (removed bool, err error)
+	RemoveMirror(ctx context.Context, name string) (removed bool, err error)
 }
 
 // LocalEntry is a regular file below a directory: its path relative to

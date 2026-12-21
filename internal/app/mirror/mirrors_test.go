@@ -41,7 +41,7 @@ func (c *mirrorConfig) Mirrors() ([]port.MirrorSpec, error) {
 }
 
 // AddMirror appends spec to the stored specs without checking it. The service validates specs before it calls this.
-func (c *mirrorConfig) AddMirror(spec port.MirrorSpec) error {
+func (c *mirrorConfig) AddMirror(_ context.Context, spec port.MirrorSpec) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -52,7 +52,7 @@ func (c *mirrorConfig) AddMirror(spec port.MirrorSpec) error {
 
 // RemoveMirror deletes the spec with that name and reports whether one was there. It reports false when the removed
 // field is set, which simulates a mirror that another process deleted first.
-func (c *mirrorConfig) RemoveMirror(name string) (bool, error) {
+func (c *mirrorConfig) RemoveMirror(_ context.Context, name string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
