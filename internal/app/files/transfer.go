@@ -11,42 +11,16 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/altessa-s/snctl/internal/app/pool"
 	"github.com/altessa-s/snctl/internal/port"
 )
 
-// DefaultJobs is how many files a folder transfer moves at once.
-const DefaultJobs = 4
-
-// each runs do for every index, jobs at a time. It stops handing out work
-// once ctx ends; do reports its own outcome, so one failure does not stop
-// the others.
+// each runs do for every index, jobs at a time (port.DefaultJobs when 0),
+// on the use cases' worker pool. It stops handing out work once ctx ends;
+// do reports its own outcome, so one failure does not stop the others. A
+// panic in do crashes the program at once, as it would outside the pool.
 func each(ctx context.Context, indexes []int, jobs int, do func(context.Context, int)) {
-	if jobs <= 0 {
-		jobs = DefaultJobs
-	}
-
-	jobs = min(jobs, max(1, len(indexes)))
-	work := make(chan int)
-
-	var wg sync.WaitGroup
-	for range jobs {
-		wg.Go(func() {
-			for i := range work {
-				do(ctx, i)
-			}
-		})
-	}
-
-	for _, i := range indexes {
-		if ctx.Err() != nil {
-			break
-		}
-
-		work <- i
-	}
-
-	close(work)
-	wg.Wait()
+	pool.Each(ctx, len(indexes), jobs, func(k int) { do(ctx, indexes[k]) })
 }
 
 // tracker adds per-file byte callbacks into one bytes-and-files progress.

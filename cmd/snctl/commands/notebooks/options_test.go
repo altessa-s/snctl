@@ -27,7 +27,7 @@ func TestDrawingDiagnostics(t *testing.T) {
 		{[]string{"--page", "1", "--scale", "9"}, "between 0.015625 and 8"},
 		{[]string{"--page", "1", "--scale", "0.001"}, "between 0.015625 and 8"},
 		{[]string{"--page", "1", "--format", "pdf"}, "--page requires an image"},
-		{[]string{"-j", "-1"}, "--jobs must be nonnegative"},
+		{[]string{"-j", "-1"}, "--jobs must not be negative"},
 		{[]string{"--format", "jpg", "--quality", "101"}, "--quality must be between"},
 		{[]string{"--format", "png", "-o", "-"}, "-o - requires"},
 		{[]string{"-o", "-", "--json"}, "-o - cannot be combined"},

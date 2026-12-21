@@ -41,6 +41,57 @@ func Source(ctx context.Context, cloud port.Files, top port.Entry) (port.OutputS
 	return source, nil
 }
 
+// Opened is an output directory opened for a run: the directory confined to
+// itself, the source the run writes from, and the record of the files an
+// earlier run of that source left there.
+type Opened struct {
+	// Disk is the directory; the caller closes it.
+	Disk *Files
+	// Source identifies the cloud folder the run writes from.
+	Source port.OutputSource
+	// Old is the record of the earlier run, empty for a first run.
+	Old map[string]Entry
+}
+
+// OpenRecord opens dir through files, checks that its record file name can
+// be looked at, and loads the record when it belongs to top's source (with
+// force, a foreign or broken record starts afresh). On failure nothing is
+// left open.
+func OpenRecord(ctx context.Context, files port.NotebookFiles, cloud port.Files, top port.Entry, dir, name string, force bool) (Opened, error) {
+	disk, err := Open(files, dir)
+	if err != nil {
+		return Opened{}, err
+	}
+
+	opened, err := loadRecord(ctx, disk, cloud, top, dir, name, force)
+	if err != nil {
+		_ = disk.Close()
+
+		return Opened{}, err
+	}
+
+	return opened, nil
+}
+
+// loadRecord is OpenRecord once disk is open.
+func loadRecord(ctx context.Context, disk *Files, cloud port.Files, top port.Entry, dir, name string, force bool) (Opened, error) {
+	if _, err := disk.Info(filepath.Join(dir, name)); err != nil {
+		return Opened{}, err
+	}
+
+	source, err := Source(ctx, cloud, top)
+	if err != nil {
+		return Opened{}, err
+	}
+
+	old, err := Load(disk, dir, name, source, force)
+	if err != nil {
+		return Opened{}, err
+	}
+
+	return Opened{Disk: disk, Source: source, Old: old}, nil
+}
+
 // Load refuses to trust a foreign or legacy record. Force starts a new record;
 // it never authorizes deleting files described by a different source.
 func Load(files port.NotebookFiles, dir, name string, source port.OutputSource, force bool) (map[string]Entry, error) {

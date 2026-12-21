@@ -32,9 +32,6 @@ const manifestName = "manifest.json"
 // formatVersion is the manifest version this code writes and accepts.
 const formatVersion = 1
 
-// defaultJobs is the number of parallel file copies when BackupOptions.Jobs is zero.
-const defaultJobs = 4
-
 // Service binds backup storage to the configured cloud and upload service.
 type Service struct {
 	Recognition       port.RecognitionOperation
@@ -49,8 +46,8 @@ type Service struct {
 // Content-addressed names keep the previous manifest usable until publication.
 func (s Service) Backup(ctx context.Context, dir, query string, o port.BackupOptions) (port.BackupReport, error) {
 	r := port.BackupReport{Dir: dir}
-	if o.Jobs < 0 {
-		return r, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
+	if err := port.CheckJobs(o.Jobs); err != nil {
+		return r, err
 	}
 
 	if o.All {
@@ -346,10 +343,7 @@ func (s Service) writeFiles(ctx context.Context, root port.BackupDirectory, docs
 		return err
 	}
 
-	jobs := o.Jobs
-	if jobs == 0 {
-		jobs = defaultJobs
-	}
+	jobs := port.Jobs(o.Jobs)
 
 	var mu sync.Mutex
 

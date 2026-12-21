@@ -56,7 +56,7 @@ backup restore uploads verified files and asks first; it is a separate operation
 	cmd.Flags().BoolVar(&o.Rescope, "rescope", false, "bind to another path; never prune former files")
 	cmd.Flags().BoolVar(&o.Prune, "prune", false, "delete files gone from the library instead of retaining them")
 	cmd.Flags().BoolVar(&o.All, "all", false, "include recycled files (unavailable with the current API)")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "downloads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("downloads"))
 	cmd.AddCommand(backupRestore(env))
 	cmd.AddGroup(&cobra.Group{ID: cliutil.GroupWrite, Title: cliutil.TitleWrite})
 
@@ -108,7 +108,7 @@ status. removed/ is not restored.`,
 	cmd.Flags().StringVar(&to, "to", "", "restore paths relative to the backup scope below this cloud folder")
 	cmd.Flags().BoolVar(&o.Replace, "replace", false, "replace different files at existing destinations")
 	cmd.Flags().BoolVar(&o.DryRun, "dry-run", false, "verify files and print the plan; send no writes")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "uploads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("uploads"))
 
 	return cmd
 }

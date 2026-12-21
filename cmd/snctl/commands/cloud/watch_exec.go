@@ -389,25 +389,51 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 		return
 	}
 
-	var tree map[string]port.Entry
-	if d.tree != nil {
-		t, err := d.tree(ctx)
-		if err != nil {
-			cliutil.Notef(d.errOut, "exec: the library for the paths: %v", err)
-
-			if (d.opts.only != "" || d.opts.under != "") && b.dropped == 0 {
-				return
-			}
-		}
-
-		tree = t
-	}
-
-	if ctx.Err() != nil {
+	tree, ok := d.libraryTree(ctx, b)
+	if !ok || ctx.Err() != nil {
 		return
 	}
-	// Without the library, filters cannot be applied: a batch that lost
-	// events still runs, with no events, so the program learns of the loss.
+
+	events := d.batchEvents(tree, b)
+	// A batch that lost events always runs, even when no kept event passes
+	// the filters: the dropped count tells the program to rescan.
+	if len(events) == 0 && b.dropped == 0 {
+		return
+	}
+
+	stdin, err := json.Marshal(execInput{Profile: d.opts.profile, Dropped: b.dropped, Events: events}, json.Deterministic(true))
+	if err != nil {
+		cliutil.Notef(d.errOut, "exec: %v", err)
+		return
+	}
+
+	d.execute(ctx, d.runEnv(events, b.dropped), append(stdin, '\n'))
+}
+
+// libraryTree is the library by item ID that describes the events, or nil without a tree source or when listing it
+// failed, which is noted. ok is false when the batch must not run: the listing failed, a filter needs it, and no
+// event was dropped.
+func (d *dispatcher) libraryTree(ctx context.Context, b batch) (tree map[string]port.Entry, ok bool) {
+	if d.tree == nil {
+		return nil, true
+	}
+
+	t, err := d.tree(ctx)
+	if err != nil {
+		cliutil.Notef(d.errOut, "exec: the library for the paths: %v", err)
+
+		if (d.opts.only != "" || d.opts.under != "") && b.dropped == 0 {
+			return nil, false
+		}
+	}
+
+	return t, true
+}
+
+// batchEvents describes the events of b that pass the filters and remembers every event it saw. Without the library,
+// filters cannot be applied: a batch that lost events then still runs, with no events, so the program learns of the
+// loss.
+func (d *dispatcher) batchEvents(tree map[string]port.Entry, b batch) []execEvent {
 	filtersBlind := tree == nil && (d.opts.only != "" || d.opts.under != "")
 	if b.dropped > 0 {
 		cliutil.Notef(d.errOut, "exec: %d older events of this batch were dropped; the run gets the newest %d (SNCTL_DROPPED)", b.dropped, len(b.events))
@@ -429,18 +455,18 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	}
 
 	d.remember(seen)
-	// A batch that lost events always runs, even when no kept event passes
-	// the filters: the dropped count tells the program to rescan.
-	if len(events) == 0 && b.dropped == 0 {
-		return
-	}
 
+	return events
+}
+
+// runEnv is the environment of one run: the newest event's fields, the event and dropped counts and the profile.
+func (d *dispatcher) runEnv(events []execEvent, dropped int) []string {
 	var last execEvent
 	if len(events) > 0 {
 		last = events[len(events)-1]
 	}
 
-	env := []string{
+	return []string{
 		"SNCTL_EVENT=" + last.Event,
 		"SNCTL_ID=" + last.ID,
 		"SNCTL_NAME=" + last.Name,
@@ -448,16 +474,14 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 		"SNCTL_KIND=" + last.Kind,
 		"SNCTL_TIME=" + last.Time,
 		"SNCTL_COUNT=" + strconv.Itoa(len(events)),
-		"SNCTL_DROPPED=" + strconv.Itoa(b.dropped),
+		"SNCTL_DROPPED=" + strconv.Itoa(dropped),
 		"SNCTL_PROFILE=" + d.opts.profile,
 	}
+}
 
-	stdin, err := json.Marshal(execInput{Profile: d.opts.profile, Dropped: b.dropped, Events: events}, json.Deterministic(true))
-	if err != nil {
-		cliutil.Notef(d.errOut, "exec: %v", err)
-		return
-	}
-
+// execute runs the command once with env and stdin under the run timeout, and notes on standard error a timeout, a
+// stop at interrupt, a failure to run or a nonzero exit.
+func (d *dispatcher) execute(ctx context.Context, env []string, stdin []byte) {
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.opts.timeout)
 	defer cancel()
 	// Ctrl-C leaves the run its grace period, then ends it.
@@ -469,7 +493,7 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	})
 	defer stop()
 
-	code, err := d.run.Run(runCtx, d.opts.argv, env, append(stdin, '\n'), d.errOut)
+	code, err := d.run.Run(runCtx, d.opts.argv, env, stdin, d.errOut)
 	prog := d.opts.argv[0]
 
 	switch {

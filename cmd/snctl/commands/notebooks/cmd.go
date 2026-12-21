@@ -127,21 +127,8 @@ annotation-sheet notices go to standard error.`,
 				return err
 			}
 
-			p, done := cliutil.CountProgress(env.ProgressStreams(cmd), "drawing pages")
-			defer done()
+			defer renderProgress(cmd, env, &o)()
 
-			download, downloaded := cliutil.TransferBytes(env.ProgressStreams(cmd), "downloading")
-			defer downloaded()
-
-			o.DownloadProgress = download
-
-			o.Progress = func(n, total int64) {
-				downloaded()
-
-				if p != nil {
-					p(n, total)
-				}
-			}
 			if err = prepareOutput(cmd, env, svc, dest, &o); err != nil {
 				return err
 			}
@@ -151,36 +138,79 @@ annotation-sheet notices go to standard error.`,
 				return answer(cmd, env, report, rerr)
 			}
 
-			folder, err := svc.Folder(cmd.Context(), args[0])
-			if err != nil {
-				return explained(err)
-			}
-
-			if folder {
-				return drawTree(cmd, env, svc, args[0], dest, o, tree)
-			}
-
-			if tree.All || tree.Incremental || tree.Force || cmd.Flags().Changed("jobs") {
-				return cliutil.Usagef("--all, --incremental and --jobs require a cloud folder")
-			}
-
-			r, err := svc.Render(cmd.Context(), args[0], dest, o)
-			if dest == "-" {
-				if err == nil {
-					renderNotes(cmd, r)
-				}
-
-				return explained(err)
-			}
-
-			return answer(cmd, env, r, err)
+			return draw(cmd, env, svc, args[0], dest, o, tree)
 		}}
 	cmd.Flags().StringVar(&opts.Source, "source", "", "source PDF (local file or cloud path) for a .mark overlay")
 
 	if preview {
-		cmd.Use = "open <path|file>"
-		cmd.Short = "Preview a notebook or document in the system viewer"
-		cmd.Long = `Draw a notebook into a private temporary directory and open the system viewer.
+		previewHelp(cmd)
+	} else {
+		cmd.Flags().StringVarP(&dest, "output", "o", "", "file or directory to write (default: notebook name here)")
+		cmd.Flags().BoolVarP(&tree.All, "all", "a", false, "include recycled notebooks (unknown original paths require /)")
+		cmd.Flags().BoolVar(&tree.Force, "force", false, "start a new record when the output belongs to a different source")
+		cmd.Flags().BoolVar(&tree.Incremental, "incremental", false, "skip PDFs recorded from the same content, modification time and options")
+		cmd.Flags().IntVarP(&tree.Jobs, "jobs", "j", 0, port.JobsHelp("with a folder: notebooks"))
+	}
+
+	drawingFlags(cmd, &format, &opts)
+
+	return cmd
+}
+
+// renderProgress points o's progress callbacks at the page counter and the download meter on standard error, and
+// returns the function that closes both. The download meter closes when the first page is drawn.
+func renderProgress(cmd *cobra.Command, env *cliutil.Env, o *port.RenderOptions) func() {
+	p, done := cliutil.CountProgress(env.ProgressStreams(cmd), "drawing pages")
+	download, downloaded := cliutil.TransferBytes(env.ProgressStreams(cmd), "downloading")
+
+	o.DownloadProgress = download
+	o.Progress = func(n, total int64) {
+		downloaded()
+
+		if p != nil {
+			p(n, total)
+		}
+	}
+
+	return func() {
+		downloaded()
+		done()
+	}
+}
+
+// draw renders query into dest: a cloud folder as a tree of PDFs, anything else as one document. The tree flags are
+// refused for a single document.
+func draw(cmd *cobra.Command, env *cliutil.Env, svc port.Notebooks, query, dest string, o port.RenderOptions, tree port.TreeOptions) error {
+	folder, err := svc.Folder(cmd.Context(), query)
+	if err != nil {
+		return explained(err)
+	}
+
+	if folder {
+		return drawTree(cmd, env, svc, query, dest, o, tree)
+	}
+
+	if tree.All || tree.Incremental || tree.Force || cmd.Flags().Changed("jobs") {
+		return cliutil.Usagef("--all, --incremental and --jobs require a cloud folder")
+	}
+
+	r, err := svc.Render(cmd.Context(), query, dest, o)
+	if dest == "-" {
+		if err == nil {
+			renderNotes(cmd, r)
+		}
+
+		return explained(err)
+	}
+
+	return answer(cmd, env, r, err)
+}
+
+// previewHelp turns the render command's help into open's: a preview drawn into a private directory for the viewer.
+func previewHelp(cmd *cobra.Command) {
+	cmd.Use = "open <path|file>"
+	cmd.Short = "Preview a notebook or document in the system viewer"
+	cmd.Long = `Draw a notebook into a private temporary directory and open the system viewer.
 The preview survives snctl so the viewer can keep reading it. Remove the directory
 after closing the viewer. --page selects one image; otherwise the preview is PDF.
 .mark files overlay a sibling PDF or --source PDF when available. PDF/EPUB
@@ -191,16 +221,12 @@ Atelier .spd files draw one page; --drawing-page painted|canvas selects framing.
 Standard output reports the preview path and page count; progress and warnings
 go to standard error. Nothing is changed in the source or cloud and no
 confirmation is asked. Existing local files need no login.`
-		cmd.Example = "snctl open Journal.note\nsnctl open NOTE/Note/Journal.note --page 2\nsnctl open EXPORT/sketch.spd"
-	} else {
-		cmd.Flags().StringVarP(&dest, "output", "o", "", "file or directory to write (default: notebook name here)")
-		cmd.Flags().BoolVarP(&tree.All, "all", "a", false, "include recycled notebooks (unknown original paths require /)")
-		cmd.Flags().BoolVar(&tree.Force, "force", false, "start a new record when the output belongs to a different source")
-		cmd.Flags().BoolVar(&tree.Incremental, "incremental", false, "skip PDFs recorded from the same content, modification time and options")
-		cmd.Flags().IntVarP(&tree.Jobs, "jobs", "j", 0, "with a folder: notebooks at a time (0: 4)")
-	}
+	cmd.Example = "snctl open Journal.note\nsnctl open NOTE/Note/Journal.note --page 2\nsnctl open EXPORT/sketch.spd"
+}
 
-	cmd.Flags().StringVar(&format, "format", "", "pdf, png, jpg or svg (default: from -o, else png with --page and pdf without)")
+// drawingFlags adds the drawing flags render and open share, which fill format and opts.
+func drawingFlags(cmd *cobra.Command, format *string, opts *port.RenderOptions) {
+	cmd.Flags().StringVar(format, "format", "", "pdf, png, jpg or svg (default: from -o, else png with --page and pdf without)")
 	cmd.Flags().IntVar(&opts.Page, "page", 0, "notebook page number to draw (as listed by note)")
 	cmd.Flags().StringVar(&opts.DrawingPage, "drawing-page", "", "Atelier .spd framing: painted or canvas (default: painted)")
 	_ = cmd.RegisterFlagCompletionFunc("drawing-page", cobra.FixedCompletions([]string{"painted", "canvas"}, cobra.ShellCompDirectiveNoFileComp))
@@ -211,8 +237,6 @@ confirmation is asked. Existing local files need no login.`
 	cmd.Flags().BoolVar(&opts.NoText, "no-text", false, "omit the stored recognition text layer")
 	cmd.Flags().BoolVar(&opts.StrictImages, "strict-images", false, "fail on damaged image layers instead of skipping them")
 	_ = cmd.RegisterFlagCompletionFunc("format", cobra.FixedCompletions([]string{formatPDF, formatPNG, formatJPEG, "svg"}, cobra.ShellCompDirectiveNoFileComp))
-
-	return cmd
 }
 
 // isFormat reports whether s names an output format.
@@ -397,62 +421,81 @@ func inspection(n port.Notebook) output.Result {
 // drawingOptions returns opts extended with the drawing settings from the command flags.
 func drawingOptions(cmd *cobra.Command, opts port.RenderOptions, format, dest string, jobs int) (port.RenderOptions, error) {
 	o := opts
+	if err := checkSource(cmd, o); err != nil {
+		return o, err
+	}
+
+	o.Format = outputFormat(format, dest, o.Page)
+
+	return o, checkImage(cmd, o, jobs)
+}
+
+// checkSource refuses the flags that do not fit the source: --no-marks outside open and --drawing-page outside an
+// .spd drawing or with a framing other than painted or canvas.
+func checkSource(cmd *cobra.Command, o port.RenderOptions) error {
 	if o.NoMarks && cmd.Name() != "open" {
-		return o, cliutil.Usagef("--no-marks is only supported by open for PDF/EPUB documents")
+		return cliutil.Usagef("--no-marks is only supported by open for PDF/EPUB documents")
 	}
 
 	if o.DrawingPage != "" && o.DrawingPage != "painted" && o.DrawingPage != "canvas" {
-		return o, cliutil.Usagef("--drawing-page must be painted or canvas")
+		return cliutil.Usagef("--drawing-page must be painted or canvas")
 	}
 
 	if cmd.Flags().Changed("drawing-page") && !o.Drawing {
-		return o, cliutil.Usagef("--drawing-page requires an .spd drawing")
+		return cliutil.Usagef("--drawing-page requires an .spd drawing")
 	}
 
-	o.Format = strings.ToLower(format)
-	if o.Format == "" {
-		o.Format = strings.TrimPrefix(strings.ToLower(filepath.Ext(dest)), ".")
-		if !isFormat(o.Format) {
-			o.Format = formatPDF
-			if o.Page > 0 {
-				o.Format = formatPNG
+	return nil
+}
+
+// outputFormat is the lowercased --format, else the format dest's extension names, else PNG for one page and PDF
+// otherwise; jpeg is spelled jpg. It may name no format, which checkImage refuses.
+func outputFormat(format, dest string, page int) string {
+	f := strings.ToLower(format)
+	if f == "" {
+		f = strings.TrimPrefix(strings.ToLower(filepath.Ext(dest)), ".")
+		if !isFormat(f) {
+			f = formatPDF
+			if page > 0 {
+				f = formatPNG
 			}
 		}
 	}
 
-	if o.Format == "jpeg" {
-		o.Format = formatJPEG
+	if f == "jpeg" {
+		f = formatJPEG
 	}
 
+	return f
+}
+
+// checkImage refuses an unknown format and the page, quality, scale and jobs values that do not fit o.Format.
+func checkImage(cmd *cobra.Command, o port.RenderOptions, jobs int) error {
 	if !isFormat(o.Format) {
-		return o, cliutil.Usagef("--format must be pdf, png, jpg or svg")
+		return cliutil.Usagef("--format must be pdf, png, jpg or svg")
 	}
 
 	if o.Page < 0 || cmd.Flags().Changed("page") && o.Page == 0 {
-		return o, cliutil.Usagef("--page must be positive")
+		return cliutil.Usagef("--page must be positive")
 	}
 
 	if cmd.Flags().Changed("quality") && o.Format != formatJPEG {
-		return o, cliutil.Usagef("--quality is for JPEG")
+		return cliutil.Usagef("--quality is for JPEG")
 	}
 
 	if o.Quality < 0 || o.Quality > 100 {
-		return o, cliutil.Usagef("--quality must be between 0 and 100")
+		return cliutil.Usagef("--quality must be between 0 and 100")
 	}
 
 	if cmd.Flags().Changed("scale") && o.Format == formatPDF && !o.Drawing {
-		return o, cliutil.Usagef("--scale is for PNG, JPEG or SVG")
+		return cliutil.Usagef("--scale is for PNG, JPEG or SVG")
 	}
 
 	if o.Page > 0 && o.Format == formatPDF {
-		return o, cliutil.Usagef("--page requires an image format")
+		return cliutil.Usagef("--page requires an image format")
 	}
 
-	if jobs < 0 {
-		return o, cliutil.Usagef("--jobs must be nonnegative")
-	}
-
-	return o, nil
+	return port.CheckJobs(jobs)
 }
 
 // drawTree renders the notebooks that match query into dest.

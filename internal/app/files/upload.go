@@ -41,10 +41,11 @@ func (s Service) Upload(ctx context.Context, dir, folder string, o port.UploadOp
 		return report, fmt.Errorf("%w: %s: %s", port.ErrArgument, folder, notWritable)
 	}
 
-	switch {
-	case o.Jobs < 0:
-		return report, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
-	case s.Disk == nil:
+	if err := port.CheckJobs(o.Jobs); err != nil {
+		return report, err
+	}
+
+	if s.Disk == nil {
 		return report, errNoDisk
 	}
 

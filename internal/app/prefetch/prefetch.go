@@ -40,8 +40,8 @@ func (s Service) Sync(ctx context.Context, query string, opts port.SyncOptions) 
 		return r, fmt.Errorf("%w: sync requires the cache; remove --no-cache", port.ErrArgument)
 	}
 
-	if opts.Jobs < 0 {
-		return r, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
+	if err := port.CheckJobs(opts.Jobs); err != nil {
+		return r, err
 	}
 
 	ctx, flush := s.Recognition.Begin(ctx)
@@ -176,10 +176,7 @@ func (s Service) plan(ctx context.Context, entries []port.Entry, files bool, r *
 // fetch downloads the missing bodies with up to opts.Jobs workers (four when zero), keeps each one in the cache,
 // removes the temporary file, and adds to r and the progress counters. The first error stops the run.
 func (s Service) fetch(ctx context.Context, missing []port.Entry, opts port.SyncOptions, r *port.SyncReport) error {
-	jobs := opts.Jobs
-	if jobs == 0 {
-		jobs = 4
-	}
+	jobs := port.Jobs(opts.Jobs)
 
 	var mu sync.Mutex
 

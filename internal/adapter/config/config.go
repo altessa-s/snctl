@@ -96,11 +96,9 @@ func Load(env map[string]string, profileFlag string, dirs BaseDirs) (Config, err
 	return LoadFrom(env, profileFlag, dirs, nil)
 }
 
-// LoadFrom is Load with the configuration file read through read: the file
-// is SNCTL_CONFIG_FILE, or config.toml in the snctl configuration directory.
-// A nil read reads no file. The token backend is SNCTL_SECRETS, then the
-// profile's table, then the file's [secrets], then the file backend.
-func LoadFrom(env map[string]string, profileFlag string, dirs BaseDirs, read ReadFunc) (Config, error) {
+// chooseProfile is the profile --profile names, else SNCTL_PROFILE, else the default, or ErrProfile when the name is
+// not a valid profile name.
+func chooseProfile(env map[string]string, profileFlag string) (string, error) {
 	profile := profileFlag
 	if profile == "" {
 		profile = env[EnvProfile]
@@ -111,47 +109,79 @@ func LoadFrom(env map[string]string, profileFlag string, dirs BaseDirs, read Rea
 	}
 
 	if !profileName.MatchString(profile) {
-		return Config{}, fmt.Errorf("profile %q: %w", profile, ErrProfile)
+		return "", fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
 
-	configRoot := env[EnvConfigDir]
+	return profile, nil
+}
+
+// baseDirs is snctl's configuration and cache roots: the SNCTL_CONFIG_DIR and SNCTL_CACHE_DIR overrides, else snctl's
+// directory under the platform's. It fails when neither names a directory.
+func baseDirs(env map[string]string, dirs BaseDirs) (configRoot, cacheDir string, err error) {
+	configRoot = env[EnvConfigDir]
 	if configRoot == "" {
 		if dirs.Config == "" {
-			return Config{}, errors.New("no configuration directory: set " + EnvConfigDir)
+			return "", "", errors.New("no configuration directory: set " + EnvConfigDir)
 		}
 
 		configRoot = filepath.Join(dirs.Config, appDir)
 	}
 
-	cacheDir := env[EnvCacheDir]
+	cacheDir = env[EnvCacheDir]
 	if cacheDir == "" {
 		if dirs.Cache == "" {
-			return Config{}, errors.New("no cache directory: set " + EnvCacheDir)
+			return "", "", errors.New("no cache directory: set " + EnvCacheDir)
 		}
 
 		cacheDir = filepath.Join(dirs.Cache, appDir)
 	}
 
-	var err error
+	return configRoot, cacheDir, nil
+}
+
+// readFile reads and parses the configuration file at path through read. A missing file, or a nil read, is an empty
+// configuration; a parse error names the path.
+func readFile(path string, read ReadFunc) (File, error) {
+	if read == nil {
+		return File{}, nil
+	}
+
+	data, exists, err := read(path)
+	if err != nil || !exists {
+		return File{}, err
+	}
+
+	file, err := ParseFile(data)
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return file, nil
+}
+
+// LoadFrom is Load with the configuration file read through read: the file
+// is SNCTL_CONFIG_FILE, or config.toml in the snctl configuration directory.
+// A nil read reads no file. The token backend is SNCTL_SECRETS, then the
+// profile's table, then the file's [secrets], then the file backend.
+func LoadFrom(env map[string]string, profileFlag string, dirs BaseDirs, read ReadFunc) (Config, error) {
+	profile, err := chooseProfile(env, profileFlag)
+	if err != nil {
+		return Config{}, err
+	}
+
+	configRoot, cacheDir, err := baseDirs(env, dirs)
+	if err != nil {
+		return Config{}, err
+	}
 
 	configPath := env[EnvConfigFile]
 	if configPath == "" {
 		configPath = filepath.Join(configRoot, configFile)
 	}
 
-	var file File
-
-	if read != nil {
-		data, exists, rerr := read(configPath)
-		if rerr != nil {
-			return Config{}, rerr
-		}
-
-		if exists {
-			if file, err = ParseFile(data); err != nil {
-				return Config{}, fmt.Errorf("%s: %w", configPath, err)
-			}
-		}
+	file, err := readFile(configPath, read)
+	if err != nil {
+		return Config{}, err
 	}
 
 	backend, source, err := backendOf(env, file, profile)

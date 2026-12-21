@@ -235,28 +235,9 @@ a twin or failed listing is exit 6, with no rollback.`,
 			return complete(env, false)(cmd, args, word)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := port.PutRequest{Destination: to, Folder: to != "", Name: name}
-
-			sources := args
-			if to == "" {
-				if len(args) < pairArgs {
-					return cliutil.Usagef("put needs a destination: a folder, a full path, or --to")
-				}
-
-				sources, req.Destination = args[:len(args)-1], args[len(args)-1]
-			}
-
-			for _, s := range sources {
-				src := port.PutSource{Path: s}
-				if s == "-" {
-					if !o.DryRun && !cliutil.Yes(cmd) {
-						return cliutil.Usagef("put -: standard input carries the file, so it cannot answer a question; pass --yes")
-					}
-
-					src.Stdin = env.Streams.In
-				}
-
-				req.Sources = append(req.Sources, src)
+			req, err := putRequest(cmd, env, args, to, name, o.DryRun)
+			if err != nil {
+				return err
 			}
 
 			svc, err := library(cmd, env)
@@ -278,18 +259,7 @@ a twin or failed listing is exit 6, with no rollback.`,
 
 			warnUploads(env, r)
 
-			entries := []port.Entry{}
-
-			for _, item := range r.Items {
-				switch {
-				case item.Entry != nil:
-					entries = append(entries, *item.Entry)
-				case item.Status == port.StatusFailed || item.Status == port.StatusExists:
-					cliutil.Notef(env.Streams.Err, "put: %s: %s", item.Local, item.Reason)
-				}
-			}
-
-			entries = port.FoldMarks(entries, marks)
+			entries := port.FoldMarks(putEntries(env, r), marks)
 
 			return errors.Join(emitFiles(cmd, env, entriesResult(entries), len(entries) > 0), err)
 		}}
@@ -301,6 +271,53 @@ a twin or failed listing is exit 6, with no rollback.`,
 	cliutil.CompleteFlag(cmd, "to", complete(env, true))
 
 	return cmd
+}
+
+// putRequest builds put's request from its arguments: the sources, and the destination from --to or else the last
+// argument. Standard input as a source needs --yes or --dry-run, since it cannot also answer the confirmation.
+func putRequest(cmd *cobra.Command, env *cliutil.Env, args []string, to, name string, dryRun bool) (port.PutRequest, error) {
+	req := port.PutRequest{Destination: to, Folder: to != "", Name: name}
+
+	sources := args
+	if to == "" {
+		if len(args) < pairArgs {
+			return req, cliutil.Usagef("put needs a destination: a folder, a full path, or --to")
+		}
+
+		sources, req.Destination = args[:len(args)-1], args[len(args)-1]
+	}
+
+	for _, s := range sources {
+		src := port.PutSource{Path: s}
+		if s == "-" {
+			if !dryRun && !cliutil.Yes(cmd) {
+				return req, cliutil.Usagef("put -: standard input carries the file, so it cannot answer a question; pass --yes")
+			}
+
+			src.Stdin = env.Streams.In
+		}
+
+		req.Sources = append(req.Sources, src)
+	}
+
+	return req, nil
+}
+
+// putEntries returns the entries put created, in report order, and notes each failed or existing file on standard
+// error.
+func putEntries(env *cliutil.Env, r port.TransferReport) []port.Entry {
+	entries := []port.Entry{}
+
+	for _, item := range r.Items {
+		switch {
+		case item.Entry != nil:
+			entries = append(entries, *item.Entry)
+		case item.Status == port.StatusFailed || item.Status == port.StatusExists:
+			cliutil.Notef(env.Streams.Err, "put: %s: %s", item.Local, item.Reason)
+		}
+	}
+
+	return entries
 }
 
 // mget returns the command that downloads many files.
@@ -353,7 +370,7 @@ cloud and no confirmation is asked.`,
 	cmd.Flags().BoolVar(&o.Incremental, "incremental", false, "skip files recorded as unchanged")
 	cmd.Flags().BoolVar(&o.Delete, "delete", false, "remove recorded files the folder no longer holds")
 	cmd.Flags().BoolVar(&o.Force, "force", false, "carry out deletions the guard refuses")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "downloads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("downloads"))
 	cliutil.CompleteFlag(cmd, "output", cliutil.CompleteDirs)
 	_ = cmd.MarkFlagRequired("output") //nolint:errcheck // the flag exists
 
@@ -420,7 +437,7 @@ partial failures.`,
 	cmd.Flags().BoolVar(&o.Incremental, "incremental", false, "skip files the cloud holds with the same size and hash")
 	cmd.Flags().BoolVar(&o.Replace, "replace", false, "overwrite cloud files of the same name")
 	cmd.Flags().BoolVar(&o.DryRun, "dry-run", false, "print the plan; upload nothing")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "uploads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("uploads"))
 
 	return cmd
 }

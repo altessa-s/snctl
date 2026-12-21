@@ -16,8 +16,8 @@ import (
 // sync lock, then uses the same upload and post-lock verification as put.
 func (s Service) RestoreFiles(ctx context.Context, files []port.RestoreFile, o port.UploadOptions) (port.TransferReport, error) {
 	report := port.TransferReport{Items: []port.TransferItem{}, DryRun: o.DryRun}
-	if o.Jobs < 0 {
-		return report, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
+	if err := port.CheckJobs(o.Jobs); err != nil {
+		return report, err
 	}
 
 	for _, f := range files {

@@ -5,15 +5,14 @@
 package cloud
 
 import (
+	"strconv"
+
 	"github.com/spf13/cobra"
 
 	"github.com/altessa-s/snctl/cmd/snctl/commands/cliutil"
 	"github.com/altessa-s/snctl/cmd/snctl/commands/output"
 	"github.com/altessa-s/snctl/internal/port"
 )
-
-// defaultSyncJobs is the default number of parallel sync jobs.
-const defaultSyncJobs = 4
 
 // newSync returns the command that synchronizes the cache with the cloud.
 func newSync(env *cliutil.Env) *cobra.Command {
@@ -71,7 +70,7 @@ bodies, bytes and cache budget.`,
 		}}
 	cmd.Flags().BoolVar(&opts.Files, "files", false, "keep every file body below path")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "check the scope even when a complete sync is recorded")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", defaultSyncJobs, "concurrent downloads (0 uses 4)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", port.DefaultJobs, "concurrent downloads (0 uses "+strconv.Itoa(port.DefaultJobs)+")")
 
 	return cmd
 }

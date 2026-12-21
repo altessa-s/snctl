@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/altessa-s/snctl/internal/app/outdir"
+	"github.com/altessa-s/snctl/internal/app/pool"
 	"github.com/altessa-s/snctl/internal/port"
 )
 
@@ -30,13 +31,8 @@ type record = outdir.Entry
 
 // RenderTree draws independent documents concurrently while preserving report order.
 func (s Service) RenderTree(ctx context.Context, query, dir string, o port.RenderOptions, tree port.TreeOptions) (port.TreeReport, error) {
-	if dir == "-" {
-		return port.TreeReport{}, fmt.Errorf("%w: a folder needs an output directory", port.ErrOptions)
-	}
-
-	if o.NoMarks || o.DrawingPage != "" || o.Drawing || o.Source != "" || o.Format != "" && o.Format != formatPDF ||
-		o.Page != 0 || o.Scale != 0 || o.Quality != 0 || tree.Jobs < 0 {
-		return port.TreeReport{}, port.ErrOptions
+	if err := checkTree(dir, o, tree); err != nil {
+		return port.TreeReport{}, err
 	}
 
 	o.Format = formatPDF
@@ -48,108 +44,121 @@ func (s Service) RenderTree(ctx context.Context, query, dir string, o port.Rende
 	ctx, flush := s.BatchRecognition(ctx)
 	defer flush()
 
-	top, err := s.Fetch.Resolve(ctx, query)
+	top, entries, err := s.treeEntries(ctx, query, tree.All)
 	if err != nil {
 		return port.TreeReport{}, err
-	}
-
-	if !top.Folder {
-		return port.TreeReport{}, port.ErrOptions
-	}
-
-	entries, err := s.Cloud.List(ctx, query, true)
-	if err != nil {
-		return port.TreeReport{}, err
-	}
-
-	if tree.All {
-		entries, err = s.withTrash(ctx, entries, top.Path)
-		if err != nil {
-			return port.TreeReport{}, err
-		}
 	}
 
 	dir = treeDirectory(dir, top)
 	original := s.Files
 
-	disk, err := outdir.Open(original, dir)
+	opened, err := outdir.OpenRecord(ctx, original, s.Cloud, top, dir, ManifestName, tree.Force)
 	if err != nil {
 		return port.TreeReport{}, err
 	}
 
-	defer func() { _ = disk.Close() }()
+	defer func() { _ = opened.Disk.Close() }()
 
-	if _, err = disk.Info(filepath.Join(dir, ManifestName)); err != nil {
-		return port.TreeReport{}, err
-	}
-
-	s.Files = disk
+	s.Files = opened.Disk
+	source, old := opened.Source, opened.Old
 	entries = slices.DeleteFunc(entries, func(e port.Entry) bool {
 		return e.Folder || !notebookName(e.Name)
 	})
 	slices.SortFunc(entries, func(a, b port.Entry) int { return strings.Compare(a.Path+"\x00"+a.ID, b.Path+"\x00"+b.ID) })
-
-	source, err := outdir.Source(ctx, s.Cloud, top)
-	if err != nil {
-		return port.TreeReport{}, err
-	}
-
-	old, err := outdir.Load(s.Files, dir, ManifestName, source, tree.Force)
-	if err != nil {
-		return port.TreeReport{}, err
-	}
 
 	if tree.Incremental {
 		s.pruneRecord(dir, old)
 	}
 
 	options := fmt.Sprintf("pdf/%t/%t/%t", o.NoTemplate, o.NoText, o.StrictImages)
-
-	report := port.TreeReport{Dir: dir, Documents: make([]port.RenderedDocument, len(entries))}
 	paths := treePaths(entries, top)
+	report := port.TreeReport{Dir: dir, Documents: s.renderEach(ctx, original, entries, dir, paths, o, options, old, tree)}
+	summarize(&report)
 
-	jobs := tree.Jobs
-	if jobs == 0 {
-		jobs = 4
+	return report, s.record(ctx, source, dir, report, entries, paths, options, old)
+}
+
+// checkTree refuses what a folder render cannot do: write to standard output, or take the options of one notebook (a page,
+// a drawing, a format other than PDF, a scale or quality), and a negative --jobs.
+func checkTree(dir string, o port.RenderOptions, tree port.TreeOptions) error {
+	if dir == "-" {
+		return fmt.Errorf("%w: a folder needs an output directory", port.ErrOptions)
 	}
 
-	jobs = min(jobs, max(1, len(entries)))
-	work := make(chan int)
+	if o.NoMarks || o.DrawingPage != "" || o.Drawing || o.Source != "" || o.Format != "" && o.Format != formatPDF ||
+		o.Page != 0 || o.Scale != 0 || o.Quality != 0 || port.CheckJobs(tree.Jobs) != nil {
+		return port.ErrOptions
+	}
 
-	var (
-		wg         sync.WaitGroup
-		progressMu sync.Mutex
-	)
+	return nil
+}
+
+// treeEntries resolves query to a folder and lists everything below it; with all, the recycle bin's notebooks join them.
+func (s Service) treeEntries(ctx context.Context, query string, all bool) (port.Entry, []port.Entry, error) {
+	top, err := s.Fetch.Resolve(ctx, query)
+	if err != nil {
+		return port.Entry{}, nil, err
+	}
+
+	if !top.Folder {
+		return port.Entry{}, nil, port.ErrOptions
+	}
+
+	entries, err := s.Cloud.List(ctx, query, true)
+	if err != nil {
+		return port.Entry{}, nil, err
+	}
+
+	if all {
+		entries, err = s.withTrash(ctx, entries, top.Path)
+		if err != nil {
+			return port.Entry{}, nil, err
+		}
+	}
+
+	return top, entries, nil
+}
+
+// renderEach renders entries into dir, tree.Jobs at a time, and returns their documents in the order of entries. s.Files is
+// the output directory; original is the caller's files, which treeOne reads sources through. The progress of o counts
+// finished notebooks, not bytes.
+func (s Service) renderEach(
+	ctx context.Context,
+	original port.NotebookFiles,
+	entries []port.Entry,
+	dir string,
+	paths []string,
+	o port.RenderOptions,
+	options string,
+	old map[string]record,
+	tree port.TreeOptions,
+) []port.RenderedDocument {
+	documents := make([]port.RenderedDocument, len(entries))
+
+	var progressMu sync.Mutex
 
 	completed := 0
 	progress := o.Progress
 	o.Progress = nil
 
-	for range jobs {
-		wg.Go(func() {
-			for i := range work {
-				report.Documents[i] = s.treeOne(ctx, original, entries[i], dir, paths[i], o, options, old[paths[i]], tree.Incremental)
+	// The pool claims every notebook even once ctx has ended: treeOne
+	// reports the cancellation of each one, so the report keeps one
+	// document per notebook.
+	pool.Each(context.WithoutCancel(ctx), len(entries), tree.Jobs, func(i int) {
+		documents[i] = s.treeOne(ctx, original, entries[i], dir, paths[i], o, options, old[paths[i]], tree.Incremental)
 
-				progressMu.Lock()
+		progressMu.Lock()
 
-				completed++
-				if progress != nil {
-					progress(int64(completed), int64(len(entries)))
-				}
-				progressMu.Unlock()
-			}
-		})
-	}
+		completed++
 
-	for i := range entries {
-		work <- i
-	}
+		if progress != nil {
+			progress(int64(completed), int64(len(entries)))
+		}
 
-	close(work)
-	wg.Wait()
-	summarize(&report)
+		progressMu.Unlock()
+	})
 
-	return report, s.record(ctx, source, dir, report, entries, paths, options, old)
+	return documents
 }
 
 // pruneRecord drops the entries of old whose output file no longer exists in dir, so they are rendered again.

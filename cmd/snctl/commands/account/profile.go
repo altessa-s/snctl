@@ -45,7 +45,14 @@ endpoint. Each profile selects its own session and secret store. ls and info
 read local settings; add and del ask before changing them, and --yes
 answers. Answers go to standard output and never include secret values.`,
 		Example: "snctl profile ls\nsnctl profile add work --endpoint official --yes\nsnctl profile info work"}
-	cmd.AddCommand(&cobra.Command{Use: "ls",
+	cmd.AddCommand(newProfileLs(env), newProfileInfo(env), newProfileAdd(env), newProfileDel(env))
+
+	return cmd
+}
+
+// newProfileLs returns profile ls, which lists every local profile with its endpoint, backend and cache use.
+func newProfileLs(env *cliutil.Env) *cobra.Command {
+	return &cobra.Command{Use: "ls",
 		Short: "List saved profiles",
 		Long: `List local profiles, including profiles known only from cached data, on
 standard output. The answer includes endpoint, secret backend, whether the
@@ -86,8 +93,12 @@ secrets are printed.`,
 			}
 
 			return env.Emit(cmd, output.Result{JSON: ps, Doc: output.Doc{table}})
-		}})
-	cmd.AddCommand(&cobra.Command{Use: "info [name]",
+		}}
+}
+
+// newProfileInfo returns profile info, which describes one profile, or the selected one, without its secrets.
+func newProfileInfo(env *cliutil.Env) *cobra.Command {
+	return &cobra.Command{Use: "info [name]",
 		Short: "Describe a profile without reading its secrets",
 		Long: `Describe a named profile, or the selected profile when no name is given.
 Standard output shows settings, secret-store location and cache budget and
@@ -111,11 +122,14 @@ usage; it does not read or print secret values and makes no cloud request.`,
 			}
 
 			return env.Emit(cmd, profileResult(p))
-		}})
+		}}
+}
 
+// newProfileAdd returns profile add, which saves a profile's endpoint and secrets backend after a confirmation.
+func newProfileAdd(env *cliutil.Env) *cobra.Command {
 	var endpoint, backend string
 
-	add := &cobra.Command{Use: "add <name>",
+	cmd := &cobra.Command{Use: "add <name>",
 		Short: "Save a cloud profile; use login to authenticate",
 		Long: `Save a named local profile for the official cloud or a private HTTP(S)
 endpoint. --secrets records a backend; otherwise configuration supplies it.
@@ -144,10 +158,15 @@ This saves settings only: login authenticates it.`,
 
 			return env.Emit(cmd, profileResult(p))
 		}}
-	add.Flags().StringVar(&endpoint, "endpoint", "official", "official or a private cloud HTTP(S) URL")
-	add.Flags().StringVar(&backend, "secrets", "", "file or keychain (default: inherit configuration)")
-	cmd.AddCommand(add)
-	cmd.AddCommand(&cobra.Command{Use: "del <name>",
+	cmd.Flags().StringVar(&endpoint, "endpoint", "official", "official or a private cloud HTTP(S) URL")
+	cmd.Flags().StringVar(&backend, "secrets", "", "file or keychain (default: inherit configuration)")
+
+	return cmd
+}
+
+// newProfileDel returns profile del, which removes a profile's settings, secrets and cache after a confirmation.
+func newProfileDel(env *cliutil.Env) *cobra.Command {
+	return &cobra.Command{Use: "del <name>",
 		Short: "Remove local profile settings and secrets",
 		Long: `Remove a named profile's local settings, secrets and cached data. Ask before
 removing them; --yes answers. No library file is deleted in the cloud.
@@ -171,9 +190,7 @@ Standard output names the removed profile.`,
 			return env.Emit(cmd, output.Result{JSON: struct {
 				Name string `json:"removed"`
 			}{args[0]}, Doc: output.Doc{output.Body{Text: "removed " + args[0]}}})
-		}})
-
-	return cmd
+		}}
 }
 
 // profileResult converts profile settings into an output result.

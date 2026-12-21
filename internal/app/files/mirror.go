@@ -29,12 +29,15 @@ var errNoDisk = errors.New("local files are unavailable")
 func (s Service) Mirror(ctx context.Context, query, dir string, o port.MirrorOptions) (port.TransferReport, error) {
 	report := port.TransferReport{Items: []port.TransferItem{}}
 
-	switch {
-	case dir == "" || dir == "-":
+	if dir == "" || dir == "-" {
 		return report, fmt.Errorf("%w: mget needs -o with a directory", port.ErrArgument)
-	case o.Jobs < 0:
-		return report, fmt.Errorf("%w: --jobs must not be negative", port.ErrArgument)
-	case s.Disk == nil:
+	}
+
+	if err := port.CheckJobs(o.Jobs); err != nil {
+		return report, err
+	}
+
+	if s.Disk == nil {
 		return report, errNoDisk
 	}
 
@@ -49,26 +52,14 @@ func (s Service) Mirror(ctx context.Context, query, dir string, o port.MirrorOpt
 	cloud, files := src.cloud, src.files
 	rels := outdir.Paths(files, src.top.Path, src.folders, func(name string) string { return name })
 
-	disk, err := outdir.Open(s.Disk, dir)
+	opened, err := outdir.OpenRecord(ctx, s.Disk, cloud, src.top, dir, outdir.MgetRecord, o.Force)
 	if err != nil {
 		return report, err
 	}
+
+	disk, source, old := opened.Disk, opened.Source, opened.Old
 
 	defer func() { _ = disk.Close() }()
-
-	if _, err = disk.Info(filepath.Join(dir, outdir.MgetRecord)); err != nil {
-		return report, err
-	}
-
-	source, err := outdir.Source(ctx, cloud, src.top)
-	if err != nil {
-		return report, err
-	}
-
-	old, err := outdir.Load(disk, dir, outdir.MgetRecord, source, o.Force)
-	if err != nil {
-		return report, err
-	}
 
 	stale := staleKeys(old, rels)
 	if o.Delete && !o.Force {
@@ -78,49 +69,11 @@ func (s Service) Mirror(ctx context.Context, query, dir string, o port.MirrorOpt
 	}
 
 	folderItems := makeFolders(disk, dir, src)
-	report.Items = make([]port.TransferItem, len(files))
 
-	var (
-		todo  []int
-		total int64
-	)
-
-	for i, e := range files {
-		local := filepath.Join(dir, filepath.FromSlash(rels[i]))
-
-		report.Items[i] = port.TransferItem{Cloud: e.Path, Local: local, Size: size(e)}
-		if o.Incremental && s.unchanged(disk, old[rels[i]], e, local) {
-			report.Items[i].Status = port.StatusUnchanged
-			continue
-		}
-
-		todo = append(todo, i)
-		total += size(e)
-	}
-
-	progress := newTracker(o.Progress, len(todo), total)
-	each(ctx, todo, o.Jobs, func(ctx context.Context, i int) {
-		report.Items[i] = s.fetch(ctx, disk, cloud, files[i], report.Items[i], progress.file(i))
-		progress.finish()
-	})
-
-	for _, i := range todo {
-		if report.Items[i].Status == "" {
-			report.Items[i] = failed(report.Items[i], cmp.Or(ctx.Err(), errors.New("not attempted")))
-		}
-	}
-
-	fresh := maps.Clone(old)
-
-	for i, item := range report.Items {
-		if e := files[i]; item.Status == port.StatusDownloaded || item.Status == port.StatusCached {
-			delete(fresh, rels[i])
-
-			if e.Modified != nil && e.Hash != "" {
-				fresh[rels[i]] = outdir.Entry{ID: e.ID, Hash: e.Hash, Modified: *e.Modified, Size: size(e)}
-			}
-		}
-	}
+	items, todo, total := s.planMirror(disk, dir, files, rels, old, o.Incremental)
+	s.fetchAll(ctx, disk, cloud, files, items, todo, newTracker(o.Progress, len(todo), total), o.Jobs)
+	report.Items = items
+	fresh := freshRecord(old, files, rels, items)
 
 	report.Items = append(report.Items, folderItems...)
 	if o.Delete && ctx.Err() == nil {
@@ -135,6 +88,64 @@ func (s Service) Mirror(ctx context.Context, query, dir string, o port.MirrorOpt
 	}
 
 	return report, errors.Join(outcome(ctx, report, "files"), recordErr)
+}
+
+// planMirror is the item of every file in files, rels[i] the path of files[i] below dir. A file the record old shows
+// unchanged on disk is done with incremental; the others are todo, total bytes in all.
+func (s Service) planMirror(
+	disk *outdir.Files, dir string, files []port.Entry, rels []string, old map[string]outdir.Entry, incremental bool,
+) (items []port.TransferItem, todo []int, total int64) {
+	items = make([]port.TransferItem, len(files))
+
+	for i, e := range files {
+		local := filepath.Join(dir, filepath.FromSlash(rels[i]))
+
+		items[i] = port.TransferItem{Cloud: e.Path, Local: local, Size: size(e)}
+		if incremental && s.unchanged(disk, old[rels[i]], e, local) {
+			items[i].Status = port.StatusUnchanged
+			continue
+		}
+
+		todo = append(todo, i)
+		total += size(e)
+	}
+
+	return items, todo, total
+}
+
+// fetchAll downloads the files todo names into their items, jobs at a time. A file the run never got to, because ctx
+// ended first, fails with the context's error.
+func (s Service) fetchAll(
+	ctx context.Context, disk *outdir.Files, cloud port.Files, files []port.Entry, items []port.TransferItem, todo []int, progress *tracker, jobs int,
+) {
+	each(ctx, todo, jobs, func(ctx context.Context, i int) {
+		items[i] = s.fetch(ctx, disk, cloud, files[i], items[i], progress.file(i))
+		progress.finish()
+	})
+
+	for _, i := range todo {
+		if items[i].Status == "" {
+			items[i] = failed(items[i], cmp.Or(ctx.Err(), errors.New("not attempted")))
+		}
+	}
+}
+
+// freshRecord is old with the files the run downloaded or took from the cache in place of what it held for them. A
+// file without a time or hash leaves no entry, so the next run looks at it again.
+func freshRecord(old map[string]outdir.Entry, files []port.Entry, rels []string, items []port.TransferItem) map[string]outdir.Entry {
+	fresh := maps.Clone(old)
+
+	for i, item := range items {
+		if e := files[i]; item.Status == port.StatusDownloaded || item.Status == port.StatusCached {
+			delete(fresh, rels[i])
+
+			if e.Modified != nil && e.Hash != "" {
+				fresh[rels[i]] = outdir.Entry{ID: e.ID, Hash: e.Hash, Modified: *e.Modified, Size: size(e)}
+			}
+		}
+	}
+
+	return fresh
 }
 
 // folderSource is a cloud folder as one listing shows it.
