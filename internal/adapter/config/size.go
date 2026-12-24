@@ -41,31 +41,58 @@ const (
 // a number, then a unit (any case, a space between allowed), bytes without
 // one.
 func ParseSize(s string) (int64, bool) {
-	bytes, ok := parseSize(s)
-	return int64(bytes), ok
+	bytes, _, ok := parseSize(s)
+	return bytes, ok
 }
 
-// parseSize is ParseSize before the bytes are rounded down to a whole
-// number: "0.5" is half a byte, not 0.
-func parseSize(s string) (float64, bool) {
+// parseSize also distinguishes a positive fraction of a byte from exact zero,
+// which is the special cache budget that allows unlimited storage.
+func parseSize(s string) (bytes int64, nonzero, ok bool) {
 	s = strings.TrimSpace(s)
+
 	i := strings.IndexFunc(s, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
 	if i < 0 {
 		i = len(s)
 	}
+
 	unit, ok := sizeUnits[strings.ToLower(strings.TrimSpace(s[i:]))]
-	if !ok || i == 0 {
-		return 0, false
+
+	whole, fraction, _ := strings.Cut(s[:i], ".")
+	if !ok || whole == "" && fraction == "" {
+		return 0, false, false
 	}
-	n, err := strconv.ParseFloat(s[:i], 64)
-	if err != nil || n < 0 {
-		return 0, false
+
+	const decimal = 10
+
+	var n int64
+
+	if whole != "" {
+		var err error
+		if n, err = strconv.ParseInt(whole, decimal, 64); err != nil {
+			return 0, false, false
+		}
 	}
-	bytes := n * float64(unit)
-	if bytes >= math.MaxInt64 {
-		return 0, false
+
+	nonzero = n != 0
+	// Multiply the fractional digits from right to left. Only the carry
+	// reaches the whole-byte result, even for a long decimal fraction.
+	var carry int64
+
+	for j := len(fraction) - 1; j >= 0; j-- {
+		digit := fraction[j]
+		if digit < '0' || digit > '9' {
+			return 0, false, false
+		}
+
+		nonzero = nonzero || digit != '0'
+		carry = (int64(digit-'0')*unit + carry) / decimal
 	}
-	return bytes, true
+
+	if n > (math.MaxInt64-carry)/unit {
+		return 0, false, false
+	}
+
+	return n*unit + carry, nonzero, true
 }
 
 // parseBudget reads a cache budget: 0 (in any unit) for no limit, else a
@@ -75,11 +102,13 @@ func parseBudget(key, value string) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	n, ok := parseSize(value)
-	if !ok || (n != 0 && n < float64(MinCacheBudget)) {
+
+	n, nonzero, ok := parseSize(value)
+	if !ok || (nonzero && n < MinCacheBudget) {
 		return 0, fmt.Errorf("%w: %s = %q: a budget is a size of at least 1MiB, such as \"512MiB\" or \"4GiB\", or 0 for no limit", ErrConfig, key, value)
 	}
-	return int64(n), nil
+
+	return n, nil
 }
 
 // Budget is a profile's cache budget: Bytes of blobs and indexes, 0 for no
@@ -117,6 +146,7 @@ func (b Budgets) Of(profile string) Budget {
 			return Budget{Bytes: n, Source: c.source}
 		}
 	}
+
 	return Budget{Bytes: DefaultCacheBudget, Source: SourceDefault}
 }
 
@@ -125,5 +155,6 @@ func budgetsOf(env map[string]string, f File) (Budgets, error) {
 	if _, err := parseBudget(EnvCacheBudget, env[EnvCacheBudget]); err != nil {
 		return Budgets{}, err
 	}
+
 	return Budgets{env: env[EnvCacheBudget], file: f}, nil
 }

@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,22 +29,28 @@ func ProfileDirs(root string) ([]string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", root, err)
 	}
+
 	var out []string
+
 	for _, e := range entries {
 		if !e.IsDir() || !profileName.MatchString(e.Name()) {
 			continue
 		}
+
 		own, err := profileDir(filepath.Join(root, e.Name()))
 		if err != nil {
 			return nil, err
 		}
+
 		if own {
 			out = append(out, e.Name())
 		}
 	}
+
 	return out, nil
 }
 
@@ -54,24 +61,32 @@ func profileDir(dir string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", dir, err)
 	}
+
 	own := true
+
 	for _, e := range entries {
 		if e.Name() == tokenFile {
 			return true, nil
 		}
+
 		own = own && ours(e)
 	}
+
 	return own, nil
 }
 
 // ours reports whether e is a file snctl writes in a profile's directory:
-// the token file, or one being written in its place.
+// the token file, the lock file next to it that secretfile takes on every
+// save, or a token file being written in its place.
 func ours(e fs.DirEntry) bool {
 	if !e.Type().IsRegular() {
 		return false
 	}
+
 	name := e.Name()
-	return name == tokenFile || (strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
+
+	return name == tokenFile || name == tokenFile+".lock" ||
+		(strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
 }
 
 // DirExists reports whether dir is a directory.
@@ -96,24 +111,30 @@ func RemoveProfileDir(cfg Config) (existed, kept bool, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, false, nil
 	}
+
 	if err != nil {
 		return false, false, fmt.Errorf("read %s: %w", cfg.ConfigDir, err)
 	}
+
 	for _, e := range entries {
 		if !ours(e) {
 			kept = true
 			continue
 		}
+
 		if err := os.Remove(filepath.Join(cfg.ConfigDir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return true, false, err
 		}
 	}
+
 	if kept {
 		return true, true, nil
 	}
+
 	if err := os.Remove(cfg.ConfigDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return true, false, err
 	}
+
 	return true, false, nil
 }
 
@@ -123,14 +144,17 @@ func TableProfiles(path string, read ReadFunc) ([]string, error) {
 	if read == nil {
 		read = ReadFile
 	}
+
 	data, exists, err := read(path)
 	if err != nil || !exists {
 		return nil, err
 	}
+
 	f, err := ParseFile(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+
 	return slices.Sorted(maps.Keys(f.Profiles)), nil
 }
 
@@ -145,10 +169,11 @@ var ErrProfileTables = errors.New("the profile's settings are not in tables of t
 // and the result must read back as the same settings without the profile's
 // before it replaces the file. removed is false when the file has no table
 // of the profile.
-func (w Writer) RemoveProfile(profile string) (removed bool, err error) {
+func (w Writer) RemoveProfile(ctx context.Context, profile string) (removed bool, err error) {
 	if !profileName.MatchString(profile) {
 		return false, fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
+
 	read := w.Read
 	if read == nil {
 		read = ReadFile
@@ -158,39 +183,50 @@ func (w Writer) RemoveProfile(profile string) (removed bool, err error) {
 	if names, lookErr := TableProfiles(w.Path, read); lookErr != nil || !slices.Contains(names, profile) {
 		return false, lookErr
 	}
-	unlock, err := lockFile(w.Path)
+
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return false, err
 	}
 	defer unlock()
+
 	data, existed, err := read(w.Path)
 	if err != nil {
 		return false, err
 	}
+
 	current, err := ParseFile(data)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", w.Path, err)
 	}
+
 	if _, ok := current.Profiles[profile]; !ok {
 		return false, nil
 	}
+
 	next := withoutProfile(data, profile)
+
 	parsed, err := ParseFile(next)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", w.Path, ErrProfileTables)
 	}
+
 	want := current
 	want.Profiles = maps.Clone(current.Profiles)
 	delete(want.Profiles, profile)
+
 	if len(want.Profiles) == 0 {
 		want.Profiles = nil
 	}
+
 	if len(parsed.Profiles) == 0 {
 		parsed.Profiles = nil
 	}
+
 	if !reflect.DeepEqual(parsed, want) {
 		return false, fmt.Errorf("%s: %w", w.Path, ErrProfileTables)
 	}
+
 	return true, replaceUnlessChanged(w.Path, data, existed, next)
 }
 
@@ -205,9 +241,13 @@ func tableKey(line string) (key []string, ok bool) {
 	if m == nil {
 		return nil, false
 	}
-	var parts []string
-	var cur strings.Builder
-	var quote rune
+
+	var (
+		parts []string
+		cur   strings.Builder
+		quote rune
+	)
+
 	for _, r := range m[1] {
 		switch {
 		case quote != 0 && r == quote:
@@ -223,6 +263,7 @@ func tableKey(line string) (key []string, ok bool) {
 			cur.WriteRune(r)
 		}
 	}
+
 	return append(parts, strings.TrimSpace(cur.String())), true
 }
 
@@ -241,40 +282,51 @@ func withoutProfile(data []byte, profile string) []byte {
 		key, ok := tableKey(line)
 		return ok && len(key) >= 2 && key[0] == "profiles" && key[1] == profile, ok
 	}
+
 	var out bytes.Buffer
+
 	for i := 0; i < len(lines); {
 		if mine, _ := ofProfile(lines[i]); !mine {
 			out.WriteString(lines[i])
 			i++
+
 			continue
 		}
+
 		end := i + 1
 		for end < len(lines) {
 			if _, isHeader := ofProfile(lines[end]); isHeader {
 				break
 			}
+
 			end++
 		}
+
 		keep := end
 		for keep > i+1 && blankOrComment(lines[keep-1]) {
 			keep--
 		}
+
 		rest := lines[keep:end]
 		// One blank line between what came before and what follows is
 		// enough.
 		if len(rest) > 0 && strings.TrimSpace(rest[0]) == "" && endsBlank(out.Bytes()) {
 			rest = rest[1:]
 		}
+
 		for _, l := range rest {
 			out.WriteString(l)
 		}
+
 		if end == len(lines) && strings.TrimSpace(strings.Join(rest, "")) == "" {
 			// The file ended with the profile's table: the blank lines that
 			// set it apart go with it.
 			return trimBlankEnd(out.Bytes())
 		}
+
 		i = end
 	}
+
 	return out.Bytes()
 }
 
@@ -285,9 +337,11 @@ func trimBlankEnd(b []byte) []byte {
 	if len(t) == 0 {
 		return t
 	}
+
 	if bytes.Contains(b, []byte("\r\n")) {
 		return append(t, '\r', '\n')
 	}
+
 	return append(t, '\n')
 }
 
@@ -298,10 +352,12 @@ func endsBlank(b []byte) bool {
 	}
 	// A blank last line is a line break, then one of nothing.
 	const blankEnd = 2
+
 	lines := strings.SplitAfter(string(b), "\n")
 	if len(lines) < blankEnd {
 		return false
 	}
+
 	return strings.TrimSpace(lines[len(lines)-2]) == "" && lines[len(lines)-1] == ""
 }
 
@@ -312,14 +368,18 @@ func CacheProfiles(root string) ([]string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	var names []string
+
 	for _, e := range entries {
 		if e.IsDir() && profileName.MatchString(e.Name()) {
 			names = append(names, e.Name())
 		}
 	}
+
 	return names, nil
 }

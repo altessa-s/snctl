@@ -15,10 +15,12 @@ import (
 // Lists lists all active to-do lists.
 func (c *Client) Lists(ctx context.Context) ([]port.TaskList, error) {
 	rows, err := c.tasks.Lists(ctx)
+
 	out := make([]port.TaskList, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, port.TaskList{ID: r.ID, Title: r.Title})
 	}
+
 	return out, c.failure("lists", "", err)
 }
 
@@ -38,23 +40,28 @@ func (c *Client) RemoveList(ctx context.Context, id string) error {
 	return c.failure("removelist", "", c.tasks.DeleteList(ctx, id))
 }
 
+// task maps a library task to a port task, renaming IsCompleted to Done.
 func task(r sncloud.Task) port.Task {
 	return port.Task{ID: r.ID, ListID: r.ListID, Title: r.Title, Detail: r.Detail, Done: r.IsCompleted, Due: r.Due}
 }
 
 // Tasks lists every task or only those in the requested list.
 func (c *Client) Tasks(ctx context.Context, list string) ([]port.Task, error) {
-	var rows []sncloud.Task
-	var err error
+	var (
+		rows []sncloud.Task
+		err  error
+	)
 	if list == "" {
 		rows, err = c.tasks.All(ctx)
 	} else {
 		rows, err = c.tasks.InList(ctx, list)
 	}
+
 	out := make([]port.Task, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, task(r))
 	}
+
 	return out, c.failure("tasks", "", err)
 }
 
@@ -71,28 +78,36 @@ func (c *Client) EditTask(ctx context.Context, id string, edit port.TaskEdit) (p
 	if err != nil {
 		return port.Task{}, c.failure("edittask", "", err)
 	}
+
 	for _, r := range rows {
 		if r.ID != id {
 			continue
 		}
+
 		if edit.Title != nil {
 			r.Title = *edit.Title
 		}
+
 		if edit.Detail != nil {
 			r.Detail = edit.Detail
 		}
+
 		if edit.Done != nil {
 			r.IsCompleted = *edit.Done
 			if !*edit.Done {
 				r.Completed = nil
 			}
 		}
+
 		if edit.Due != nil {
 			r.Due = edit.Due
 		}
+
 		updated, err := c.tasks.Update(ctx, r)
+
 		return task(updated), c.failure("edittask", "", err)
 	}
+
 	return port.Task{}, port.ErrNotFound
 }
 

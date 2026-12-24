@@ -11,4 +11,5 @@ import (
 	"syscall"
 )
 
+// unsupportedLink reports whether err is ENOSYS, which means that the file system cannot create hard links.
 func unsupportedLink(err error) bool { return errors.Is(err, syscall.ENOSYS) }

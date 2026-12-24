@@ -70,9 +70,9 @@ Another client can still write in the instant between a fresh listing and the
 write; the server provides no atomic create-only guard. Post-write verification
 detects twins visible in its listing, not later changes.
 
-Local path lookup is unchanged and follows the filesystem's rules. Mirror's
-separate legacy companion matching is unchanged. Folder downloads keep their
-existing local filename safety and collision rules described below.
+Local path lookup follows the filesystem's rules. Mirror uses its own companion
+matching. Folder downloads apply the local filename safety and collision rules
+described below.
 
 ## Space and duplicates
 
@@ -96,7 +96,7 @@ The report and its statuses are described in [output](output.md#transfer-reports
 
 ## Finding and listing
 
-`find` keeps filtering the full listing, case-insensitively by name. The web view's server-side search (sncloud-go's `Files.Search`) was not adopted: nothing establishes that its case rules match, sncloud-go's own emulator matches case-sensitively, it cannot be limited to a folder without the listing anyway, and its entries carry no tablet path, only the parent folder's name, so `find` would need the listing to print paths in any case. Results would change without notice.
+`find` filters the full listing, case-insensitively by name. It does not use the web view's server-side search (sncloud-go's `Files.Search`): its case rules are not established, it cannot be limited to a folder, and its entries carry no tablet path, so `find` would need the listing to print paths anyway.
 
 `ls` has no `-a`. rmctl's `ls -a` shows trashed items in their folders, which works because the reMarkable trash keeps an item's parent. The Supernote recycle bin keeps no original path, so a recycled entry has no folder to be listed in; `trash ls` shows the recycle bin with identifiers that `restore` takes.
 
@@ -142,8 +142,7 @@ unannotated source or a non-document renamed to a document. Ambiguous source
 document or sidecar names are refused before confirmation or writes. A partial failure names what changed and what did not,
 and returns nonzero. There is no `cp` command.
 
-Display folding never changes `get`, `mget`, backup, sync or mirror transfers.
-`mget` and mirror retain both files on disk; mirror's existing legacy companion
-matching and annotated output remain unchanged. `du` still counts physical bytes
+Display folding does not affect `get`, `mget`, backup, sync or mirror transfers.
+`mget` and mirror keep both files on disk. `du` counts physical bytes
 and files. Recycle-bin listings carry no original paths, so `trash ls` does not
 pair entries; restore resolves their original parents with extra location lookups.

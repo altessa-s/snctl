@@ -52,19 +52,24 @@ type Entry struct {
 // again rather than trusted.
 func Read(files port.NotebookFiles, dir, name string) map[string]Entry {
 	out := map[string]Entry{}
+
 	r, err := files.Open(filepath.Join(dir, name))
 	if err != nil {
 		return out
 	}
+
 	defer func() { _ = r.Close() }()
+
 	if err = json.UnmarshalRead(io.LimitReader(r, maxRecord), &out); err != nil {
 		return map[string]Entry{}
 	}
+
 	for key := range out {
 		if !Local(key) {
 			delete(out, key)
 		}
 	}
+
 	return out
 }
 
@@ -99,14 +104,17 @@ func Paths(entries []port.Entry, top string, folders []string, name func(string)
 	// Bookkeeping files and directories occupy names before files receive suffixes.
 	used := map[string]bool{MgetRecord: true, RenderRecord: true}
 	count := map[string]int{}
+
 	for _, f := range folders {
 		used[collisionKey(Folder(f, top))] = true
 	}
+
 	for i, e := range entries {
 		parts := strings.Split(relative(e.Path, top), "/")
 		for j, p := range parts {
 			parts[j] = norm.NFC.String(domain.SafeName(p))
 		}
+
 		parts[len(parts)-1] = norm.NFC.String(domain.SafeName(name(e.Name)))
 		rels[i] = strings.Join(parts, "/")
 		key := collisionKey(rels[i])
@@ -117,31 +125,39 @@ func Paths(entries []port.Entry, top string, folders []string, name func(string)
 			used[parent] = true
 		}
 	}
+
 	order := sortedByIdentity(entries)
 	reserved := map[string]bool{}
+
 	for _, i := range order {
 		rel := rels[i]
 		if key := collisionKey(rel); used[key] || count[key] > 1 {
 			ext := path.Ext(rel)
 			rel = path.Join(path.Dir(rel), domain.SafeName(fmt.Sprintf("%s (%s)%s", strings.TrimSuffix(path.Base(rel), ext), entries[i].ID, ext)))
 		}
+
 		rels[i] = rel
 		reserved[collisionKey(rel)] = true
 	}
+
 	for _, i := range order {
 		base := rels[i]
+
 		rel := base
 		for n := 2; used[collisionKey(rel)]; n++ {
 			ext := path.Ext(base)
+
 			rel = strings.TrimSuffix(base, ext) + "-" + strconv.Itoa(n) + ext
 			for reserved[collisionKey(rel)] {
 				n++
 				rel = strings.TrimSuffix(base, ext) + "-" + strconv.Itoa(n) + ext
 			}
 		}
+
 		used[collisionKey(rel)] = true
 		rels[i] = rel
 	}
+
 	return rels
 }
 
@@ -151,15 +167,19 @@ func Folder(name, top string) string {
 	for j, p := range parts {
 		parts[j] = norm.NFC.String(domain.SafeName(p))
 	}
+
 	return strings.Join(parts, "/")
 }
 
+// relative returns name with the leading top folder and surrounding slashes removed.
 func relative(name, top string) string {
 	top = strings.Trim(top, "/")
+
 	name = strings.Trim(name, "/")
 	if top == "" {
 		return name
 	}
+
 	return strings.TrimPrefix(name, top+"/")
 }
 
@@ -170,9 +190,11 @@ func sortedByIdentity(entries []port.Entry) []int {
 	for i := range order {
 		order[i] = i
 	}
+
 	slices.SortStableFunc(order, func(i, j int) int {
 		return cmp.Or(strings.Compare(entries[i].Path, entries[j].Path), strings.Compare(entries[i].ID, entries[j].ID))
 	})
+
 	return order
 }
 
@@ -200,7 +222,10 @@ func Guard(deletions, recorded int, empty bool) string {
 	case deletions >= minShare && deletions*2 > recorded:
 		return strconv.Itoa(deletions) + " deletions are more than half of the " + strconv.Itoa(recorded) + " files recorded"
 	}
+
 	return ""
 }
 
+// collisionKey returns the Unicode NFC, case-folded form of name, so names that differ only in case or
+// composition compare equal.
 func collisionKey(name string) string { return cases.Fold().String(norm.NFC.String(name)) }

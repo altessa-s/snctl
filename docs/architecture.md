@@ -39,7 +39,7 @@ ports. Adapters handle the machine. Only wiring assembles both sides.
 without a layer rule. The domain has no I/O. Ports import only domain; use
 cases import domain and ports; adapters import neither use cases nor commands.
 Commands see input ports, not adapters. The local filesystem adapter also uses
-the existing advisory-lock adapter for pinned backup directories; the token-file
+the advisory-lock adapter for pinned backup directories; the token-file
 adapter uses it to serialize updates across processes. Test doubles stay out of production.
 `.golangci.yml` enforces the same boundaries during linting.
 
@@ -70,19 +70,17 @@ staging and atomic local replacement through `internal/adapter/localfs`.
 | `du`, `dupes` | Device listing (sizes and content hashes), Files.Capacity; Files.RecycleBin for `du --all` |
 | `mget`, `mput` | Device listing, downloads and uploads; `mput` holds Device.WithSyncLock around its writes |
 
-One invocation-local listing for planning. The device API answers a path lookup only from a
-full recursive listing (its path query accepts aliases snctl must not follow),
-so each lookup used to cost a listing: `mv` and `rename` made three, `rm` two,
-`restore` relisted everything to echo one entry. `files.Service` now takes one
-`port.FileSnapshot` view per command; the adapter answers its `Stat` and `List`
+Each command plans from one invocation-local listing. The device API answers a path lookup only from a
+full recursive listing (its path query accepts aliases snctl must not follow).
+`files.Service` takes one `port.FileSnapshot` view per command; the adapter answers its `Stat` and `List`
 from that listing and applies the command's own creations, moves and deletions
 to it, so `mkdir -p` and `mput` see the folders they just made. Uploads refresh the view after completion to detect concurrent collisions.
-The mutable view lives only as long as the command; a profile cache keeps the last confirmed listing across commands. `restore` now confirms with its
+The mutable view lives only as long as the command; a profile cache keeps the last confirmed listing across commands. `restore` confirms with its
 identifier and makes no listing.
 
 The profile's selected vault implements the library SecretStore through a
-translation adapter. The library generates and retains `clientID` per profile;
-logout clears account/token but retains that identity. Its constructor performs
+translation adapter. The library generates and keeps `clientID` per profile;
+logout clears account and token but keeps that identity. Its constructor performs
 no network requests and reads no secrets. Passwords pass only through the login
 call; no password value is saved, included in errors, or logged. Library logging
 is discarded by default. `--verbose` supplies the diagnostic stream explicitly;
@@ -115,9 +113,9 @@ above the library's 8 MiB threshold, and both sample names end in `.txt` for
 private-cloud compatibility.
 
 Command Short descriptions start with a capital letter throughout the tree.
-The built-in help and completion commands retain Cobra's default Shorts
+The built-in help and completion commands keep Cobra's default Shorts
 ("Help about any command" and "Generate the autocompletion script for the specified shell").
-Version retains rmctl's "Display version information" in Additional Commands.
+Version uses "Display version information" in Additional Commands.
 
 Service construction is lazy: help, version and completion need no settings,
 secret store or filesystem. Profiles are settings, so listing or describing
@@ -145,7 +143,7 @@ and streams. Binary integration tests inherit only execution-related variables
 and explicit temporary paths. No test accesses the real login Keychain, even
 on macOS. Race detection and shuffled tests run in CI. Coverage includes calls
 across package boundaries, with duplicate instrumented source blocks counted
-once, and retains rmctl's 90% package and 93% total floors.
+once, and enforces 90% per-package and 93% total floors.
 
 ### Canonical tablet paths
 
@@ -155,10 +153,8 @@ entries supply identifiers; new destinations require an existing canonical paren
 Unknown top-level spellings report the listed candidates. A leading slash is
 optional. The web's Note is `NOTE/Note`, Document is `DOCUMENT/Document`.
 
-Private Cloud 26.10.09 accepts both `Note/x` and `NOTE/x`, but upload/move
-causes additional entries under `NOTE/Note/x`. Wire traces show consistent
-caller spelling through the library and successful server responses: this is
-server path/mirroring behavior, exposed by snctl's former pass-through policy.
+Private Cloud 26.10.09 accepts both `Note/x` and `NOTE/x`, but upload and move
+create additional entries under `NOTE/Note/x`. This is server path mirroring.
 Creation/upload/move below NOTE outside Note/MyStyle, and below DOCUMENT
 outside Document, are refused. No raw HTTP or library patch is used. Existing
 entries there remain readable and can be removed by their exact listed IDs.
@@ -172,17 +168,16 @@ ID. Unexpected copies fail the check; the scan never deletes unidentified data.
 `internal/app/files` resolves canonical paths and owns the lifetime of verified
 cloud downloads. `get` calls that input port. `internal/app/notebooks` shares it
 with local reading, page selection, drawing, previews and recursive PDF export.
-The untouched cloud commands continue to use their existing ports.
 
 `port.NoteReader` and `port.Renderer` contain no native library types.
 `internal/adapter/notes` alone imports snnote-go; `internal/adapter/renderer`
 alone imports snrender-go. Depguard and architecture tests enforce those
 boundaries. Both have portable stubs; `norender` excludes only drawing.
 The rendering port accepts notebook bytes and optional source-document bytes,
-and the adapter uses snrender-go v1.0.2 overlay methods when the source is present.
+and the adapter uses snrender-go overlay methods when the source is present.
 Overlay diagnostics cross the port as portable omission counts and warnings.
 The source-PDF indexes address the original pages, including pages without ink;
-standalone marks retain stored-sheet selection.
+standalone marks use stored-sheet selection.
 
 snctl links only snrender-go as a PDFium consumer. It does not call
 `SetPDFiumLock`: the library serializes its own Cairo previews internally; Apple
@@ -218,14 +213,13 @@ The listing is Supernote's index. There is no root generation endpoint; the
 sync record stores the confirmed listing and scope rather than inventing one.
 An eviction removes the record before removing a body, advances the durable
 counter under the lock, and completion checks the counter again when committing.
-Bodies count toward the budget; durable state does not. Architecture tests add
-explicit boundaries for both new packages without relaxing existing ones.
+Bodies count toward the budget; durable state does not.
 
 ### Backups and watch execution
 
 `port.Backups` is implemented by `internal/app/archives`. `port.BackupStorage`
 opens a confined, exclusively locked `port.BackupDirectory` in `localfs`, using
-its existing atomic output implementation and the platform flock adapter.
+its atomic output implementation and the platform flock adapter.
 `port.BackupLocal` adds caller-owned staging; no use case imports the filesystem.
 Versioned, MD5-bearing stored names preserve the previous manifest during an
 interrupted backup. Removed files are copied aside before publication; obsolete
@@ -236,7 +230,7 @@ has profile, endpoint and scope binding and contains no credential fields.
 sync locking, upload-mode reconciliation and post-lock ambiguous verification.
 Every backup input is verified and staged before that boundary is called.
 A restore can be partial because Supernote has no atomic multi-file import.
-The new use-case package has the same architecture rule and coverage floor as
+The use-case package has the same architecture rule and coverage floor as
 other use cases; the filesystem lock dependency is explicit in its layer rule.
 
 The cloud command's watch dispatcher adapts rmctl's bounded debounce, queue and
@@ -248,11 +242,11 @@ The child receives JSON stdin and replaced environment variables. One worker
 serializes runs, applies timeouts and allows five seconds after cancellation;
 remaining batches are discarded. Connected announcements permit unfiltered
 handlers to reconcile notification gaps. Device identity remains omitted.
-Socket.IO integration fixtures use a websocket dependency only in tests, with
-a production-import prohibition in depguard.
+Socket.IO integration tests use a websocket dependency only in tests; depguard
+forbids it in production code.
 
 Opening a profile cache sweeps regular `.part-` and `.read-` staging files older
-than one hour under its existing lock. Diagnostics count remaining temporaries.
+than one hour under its lock. Diagnostics count remaining temporaries.
 A damaged removal generation invalidates every sync record until the next
 removal or clear rewrites it; no damaged sentinel can become a trusted record.
 
@@ -269,10 +263,10 @@ passes resume instead of interpreting partial work as user deletion.
 
 `MirrorConnections` creates a separate live cloud listing and transfer services
 for every pass; concurrent watches never share mutable planning snapshots.
-Uploads use the existing phase-2 verified staging and post-lock verification.
-Its internal `RecycleExisting` option retains prior cloud bytes before a mirror
-replacement, even on servers with in-place overwrite behavior. Other upload
-callers retain their existing replacement semantics. Cloud deletes always use
+Uploads use verified staging and post-lock verification.
+Its internal `RecycleExisting` option keeps prior cloud bytes in the recycle bin before a mirror
+replacement, even on servers that overwrite in place. Other upload
+callers use the server's replacement behavior. Cloud deletes always use
 the recycle bin. Content conflicts retain both versions under distinct names.
 
 `DirWatcher` owns native directory events, while the use case owns debounce,
@@ -280,8 +274,7 @@ rescans, polling fallback, cloud-announcement suppression and retry scheduling.
 The timer is injected. Profile engines are opened through an input port and
 config reload starts or stops individual watches without stopping others.
 Notebook and PDF/.mark drawings share the notebook input port, private staging
-and confined publication through the pinned root. The unused `DocumentOverlay`
-placeholder was removed. Originals and sidecars download by listed identifier
+and confined publication through the pinned root. Originals and sidecars download by listed identifier
 and MD5 through the cloud cache; the journal records both input versions for a
 PDF overlay. The two output namespaces (`_annotated/notebooks` and
 `_annotated/documents`) prevent collisions. Sidecars are read only for drawing,
@@ -295,11 +288,11 @@ builds launchd, systemd-user and scheduled-task definitions; tests inject a fake
 runner and temporary directories. Production composition resolves the installed
 executable and allowed environment values. Windows transports those values as
 saved service arguments, validated before configuration is loaded. Log rotation
-and tail/follow operations remain local adapter responsibilities.
+and tail/follow operations are local adapter responsibilities.
 
-The closed architecture and dependency rules add mirror, fswatch and autostart
-packages and restrict fsnotify to its adapter. New behavioral packages use the
-unchanged 90% package floor and 93% total coverage gate.
+The architecture rules cover the mirror, fswatch and autostart packages and
+restrict fsnotify to its adapter. They use the same 90% package floor and 93%
+total coverage gate.
 
 ### Recognition metadata and text
 
@@ -307,22 +300,21 @@ unchanged 90% package floor and 93% total coverage gate.
 notebook methods copy text before cleaning and share text/Markdown formatting
 between CLI exports and mirror companions. `port.NotebookText` extends the
 reader with discovery, all-words search and atomic export; the ordinary reader
-and renderer remain separate capabilities, so lite builds retain text support.
+and renderer remain separate capabilities, so lite builds keep text support.
 
 `port.RecognitionIndex` stores boolean facts by MD5. The cache adapter merges
-its versioned `recognition` JSON under its existing lock. Each command uses a
+its versioned `recognition` JSON under its lock. Each command uses a
 memoised snapshot; discovery batches observer and reader updates into one
 merge-write on completion, error or cancellation. Notebook parsing
 records the complete body before page selection. A wired verified-body observer
 lets get/sync/mirror downloads discover recognition without coupling the cloud
 adapter to the native parser. Reads of previously cached sync bodies fill missing
 metadata too. The observer is best effort, matching optional cache behavior;
-discovery retains unknown entries and reports partial failures while continuing;
-search propagates parser failures. Discovery can retain damaged verified bodies
-under the existing body budget for later local parsing attempts. Listing commands
+discovery keeps unknown entries and reports partial failures while continuing;
+search propagates parser failures. Discovery can keep damaged verified bodies
+under the body budget for later local parsing attempts. Listing commands
 decorate answers through the input port, without downloading unless requested.
 
 Mirror drawing intents include an optional staged Markdown companion. Both
 outputs share the notebook's version, retirement decisions and recovery path;
-the journal contains paths and booleans, never recognized text. Existing version
-2 journals remain readable and inspect current PDFs for text without rendering again.
+the journal contains paths and booleans, never recognized text.

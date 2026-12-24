@@ -15,9 +15,12 @@ import (
 	"github.com/altessa-s/snctl/internal/adapter/config"
 )
 
+// TestAtelierLiteReading pins that the lite build still reads notebooks and highlights offline, with unavailable
+// highlight text reported as a warning, while render and open exit with code 5 and say this build cannot render.
 func TestAtelierLiteReading(t *testing.T) {
 	dirs := config.BaseDirs{Config: t.TempDir(), Cache: t.TempDir()}
 	s := seams{dirs: &dirs, env: map[string]string{}, streams: func(s *commands.Streams) { s.Getenv = func(string) string { return "" } }}
+
 	for _, tc := range []struct {
 		args         []string
 		code         int
@@ -30,7 +33,9 @@ func TestAtelierLiteReading(t *testing.T) {
 	} {
 		args := append([]string{"--offline"}, tc.args...)
 		args[2], _ = filepath.Abs(args[2])
+
 		var out, diag bytes.Buffer
+
 		code := runWith(args, nil, &out, &diag, func(int) { t.Fatal("forced exit") }, s)
 		if code != tc.code || !strings.Contains(out.String(), tc.out) || !strings.Contains(diag.String(), tc.warning) {
 			t.Fatal(args, code, out.String(), diag.String())

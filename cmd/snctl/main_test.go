@@ -17,15 +17,19 @@ import (
 	"github.com/altessa-s/snctl/internal/porttest"
 )
 
+// TestRunWith runs commands through runWith with a temp config, an in-memory keychain and a null stdin, and expects
+// the listed exit codes and output, including a profile removal that needs --yes.
 func TestRunWith(t *testing.T) {
 	root := t.TempDir()
 	dirs := config.BaseDirs{Config: filepath.Join(root, "config"), Cache: filepath.Join(root, "cache")}
 	s := seams{keychain: &porttest.Items{}, env: map[string]string{}, dirs: &dirs, streams: func(s *commands.Streams) { s.Getenv = func(string) string { return "" } }}
+
 	in, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer in.Close()
+
 	for _, tt := range []struct {
 		args     []string
 		code     int
@@ -38,15 +42,18 @@ func TestRunWith(t *testing.T) {
 		{[]string{"login"}, 2, ""}, {[]string{"secrets", "migrate", "--to", "keychain", "--yes"}, 1, ""},
 	} {
 		var out, errOut bytes.Buffer
+
 		code := runWith(tt.args, in, &out, &errOut, func(int) { t.Fatal("unexpected forced exit") }, s)
 		if code != tt.code || !strings.Contains(out.String(), tt.contains) {
 			t.Fatalf("%v: code %d out %q err %q", tt.args, code, out.String(), errOut.String())
 		}
 	}
+
 	s.env[config.EnvProfile] = "../bad"
 	if _, _, err := build(context.Background(), commands.Request{}, &bytes.Buffer{}, s); err == nil {
 		t.Fatal("bad config")
 	}
+
 	if isTerminal(&bytes.Buffer{}) {
 		t.Fatal("buffer is a terminal")
 	}
@@ -60,16 +67,20 @@ func TestBuildExplicitRootsWithoutHome(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("XDG_CACHE_HOME", "")
 	env := map[string]string{config.EnvConfigDir: t.TempDir(), config.EnvCacheDir: t.TempDir()}
+
 	svc, closeFn, err := build(t.Context(), commands.Request{}, &bytes.Buffer{}, seams{env: env, keychain: &porttest.Items{}})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if svc.Paths.ConfigRoot != env[config.EnvConfigDir] {
 		t.Fatalf("%+v", svc.Paths)
 	}
+
 	if err := closeFn(); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, _, err := build(t.Context(), commands.Request{}, &bytes.Buffer{}, seams{env: map[string]string{}, keychain: &porttest.Items{}}); err == nil {
 		t.Fatal("missing system paths accepted")
 	}

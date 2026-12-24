@@ -41,6 +41,7 @@ func NewService(config port.MirrorConfig, engines port.MirrorEngines, files port
 		dependency{"MirrorConfig", config == nil}, dependency{"MirrorEngines", engines == nil}, dependency{"LocalFiles", files == nil},
 		dependency{"MirrorFiles", disk == nil}, dependency{depTimer, timer == nil},
 	)
+
 	return &Service{config: config, engines: engines, files: files, disk: disk, timer: timer}
 }
 
@@ -50,14 +51,18 @@ func Check(spec port.MirrorSpec) (port.MirrorSpec, error) {
 	if spec.Name != "" && !domain.ValidMirrorName(spec.Name) {
 		return spec, fmt.Errorf("%w: %q: a name is 1-64 characters of a-z, 0-9, _ and -, starting with a letter or digit", port.ErrMirrorSpec, spec.Name)
 	}
+
 	if !filepath.IsAbs(spec.Dir) {
 		return spec, fmt.Errorf("%w: %q: the directory is an absolute path", port.ErrMirrorSpec, spec.Dir)
 	}
+
 	spec.Dir = filepath.Clean(spec.Dir)
+
 	spec.Folder = path.Clean("/" + spec.Folder)
 	if !domain.Writable(path.Join(spec.Folder, "document.pdf")) {
 		return spec, fmt.Errorf("%w: documents need NOTE/Note, NOTE/MyStyle, DOCUMENT/Document or another writable root", port.ErrMirrorSpec)
 	}
+
 	return spec, nil
 }
 
@@ -65,30 +70,36 @@ func Check(spec port.MirrorSpec) (port.MirrorSpec, error) {
 // the same name, or whose directory contains this one or lies inside it,
 // or of the same profile whose folder does, is refused: two mirrors over
 // one file would each take the other's changes for their own.
-func (s *Service) Add(_ context.Context, spec port.MirrorSpec) (port.MirrorSpec, error) {
+func (s *Service) Add(ctx context.Context, spec port.MirrorSpec) (port.MirrorSpec, error) {
 	if spec.Name == "" {
 		return spec, fmt.Errorf("%w: a mirror in config.toml has a name", port.ErrMirrorSpec)
 	}
+
 	spec, err := Check(spec)
 	if err != nil {
 		return spec, err
 	}
+
 	if err = checkDir(s.files, spec.Dir); err != nil {
 		return spec, err
 	}
+
 	existing, err := s.config.Mirrors()
 	if err != nil {
 		return spec, err
 	}
+
 	for _, m := range existing {
 		if m.Name == spec.Name {
 			return spec, fmt.Errorf("%w: %s", port.ErrMirrorExists, m.Name)
 		}
+
 		if err = overlap(m, spec); err != nil {
 			return spec, err
 		}
 	}
-	return spec, s.config.AddMirror(spec)
+
+	return spec, s.config.AddMirror(ctx, spec)
 }
 
 // overlap is why spec cannot be mirrored beside m, or nil: a directory
@@ -119,10 +130,12 @@ func (s *Service) List(context.Context) ([]port.MirrorState, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]port.MirrorState, 0, len(specs))
 	for _, spec := range specs {
 		out = append(out, s.state(spec))
 	}
+
 	return out, nil
 }
 
@@ -133,61 +146,76 @@ func (s *Service) state(spec port.MirrorSpec) port.MirrorState {
 	if st.Err = checkDir(s.files, spec.Dir); st.Err != nil {
 		return st
 	}
+
 	root, err := s.files.OpenRoot(spec.Dir)
 	if err != nil {
 		st.Err = err
 		return st
 	}
+
 	defer func() { _ = root.Close() }()
+
 	j, err := readJournal(root)
 	if err != nil {
 		st.Err = err
 		return st
 	}
+
 	st.Tracked, _ = j.tracked()
 	st.LastPass, st.LastError, st.Pending = j.LastPass, j.LastError, j.Pending
+
 	files, err := scan(s.disk, spec.Dir)
 	if err != nil {
 		st.Err = err
 		return st
 	}
+
 	known := map[string]bool{}
+
 	for _, e := range j.Items {
 		if e.Path == "" || e.Detached {
 			continue
 		}
+
 		f, ok := files.find(e.Path)
 		if ok {
 			known[f.Path] = true
 		}
+
 		if !ok || !f.sameStat(e) {
 			st.LocalChanges++
 		}
 	}
+
 	for p := range files.files {
 		if !known[p] {
 			st.LocalChanges++
 		}
 	}
+
 	return st
 }
 
 // Remove implements port.Mirrors.
-func (s *Service) Remove(_ context.Context, name string) (port.MirrorSpec, error) {
+func (s *Service) Remove(ctx context.Context, name string) (port.MirrorSpec, error) {
 	specs, err := s.config.Mirrors()
 	if err != nil {
 		return port.MirrorSpec{}, err
 	}
+
 	for _, m := range specs {
 		if m.Name != name {
 			continue
 		}
-		removed, rerr := s.config.RemoveMirror(name)
+
+		removed, rerr := s.config.RemoveMirror(ctx, name)
 		if rerr == nil && !removed {
 			rerr = fmt.Errorf("%s: %w", name, port.ErrNoMirror)
 		}
+
 		return m, rerr
 	}
+
 	return port.MirrorSpec{}, fmt.Errorf("%s: %w", name, port.ErrNoMirror)
 }
 
@@ -197,26 +225,32 @@ func (s *Service) selected(sel port.MirrorSelection) ([]port.MirrorSpec, error) 
 		spec, err := Check(*sel.AdHoc)
 		return []port.MirrorSpec{spec}, err
 	}
+
 	specs, err := s.config.Mirrors()
 	if err != nil {
 		return nil, err
 	}
+
 	if sel.All {
 		return specs, nil
 	}
+
 	out := make([]port.MirrorSpec, 0, len(sel.Names))
 	for _, name := range sel.Names {
 		found := false
+
 		for _, m := range specs {
 			if m.Name == name {
 				out, found = append(out, m), true
 				break
 			}
 		}
+
 		if !found {
 			return nil, fmt.Errorf("%s: %w", name, port.ErrNoMirror)
 		}
 	}
+
 	return out, nil
 }
 
@@ -238,8 +272,10 @@ next:
 				continue next
 			}
 		}
+
 		ok = append(ok, spec)
 	}
+
 	return ok, refused
 }
 
@@ -250,37 +286,50 @@ func (s *Service) Run(ctx context.Context, sel port.MirrorSelection, opts port.M
 	if err != nil {
 		return err
 	}
+
 	var mu sync.Mutex
+
 	report := func(p port.MirrorPass) {
 		if on == nil {
 			return
 		}
+
 		mu.Lock()
 		defer mu.Unlock()
+
 		on(p)
 	}
+
 	engines := &openEngines{engines: s.engines, open: map[string]openEngine{}}
 	defer engines.release()
+
 	if !opts.Watch {
 		var errs []error
+
 		run, refused := disjoint(specs)
 		for _, r := range refused {
 			report(failedPass(r.spec, opts, s.timer.Now(), r.err))
 			errs = append(errs, fmt.Errorf("%s: %w", label(r.spec), r.err))
 		}
+
 		for _, spec := range run {
 			if err = ctx.Err(); err != nil {
 				return errors.Join(append(errs, err)...)
 			}
+
 			p, perr := s.pass(ctx, engines, spec, opts)
 			report(p)
+
 			if perr != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", label(spec), perr))
 			}
 		}
+
 		return errors.Join(errs...)
 	}
+
 	s.supervise(ctx, sel, specs, opts, engines, report)
+
 	return nil
 }
 
@@ -290,6 +339,7 @@ func (s *Service) pass(ctx context.Context, engines *openEngines, spec port.Mirr
 	if err != nil {
 		return failedPass(spec, opts, s.timer.Now(), err), err
 	}
+
 	return eng.Pass(ctx, spec, opts)
 }
 
@@ -303,6 +353,7 @@ func label(spec port.MirrorSpec) string {
 	if spec.Name != "" {
 		return spec.Name
 	}
+
 	return spec.Dir
 }
 
@@ -321,6 +372,7 @@ func (s *Service) supervise(
 	engines *openEngines, report func(port.MirrorPass),
 ) {
 	active := map[string]*watching{}
+
 	stop := func(w *watching) {
 		w.cancel()
 		<-w.done
@@ -330,38 +382,47 @@ func (s *Service) supervise(
 			stop(w)
 		}
 	}()
+
 	said := map[string]bool{}
+
 	for {
 		run, refused := disjoint(specs)
 		for _, r := range refused {
 			// Said once, not at every reading of config.toml.
 			if key := label(r.spec) + "\x00" + r.err.Error(); !said[key] {
 				said[key] = true
+
 				report(failedPass(r.spec, opts, s.timer.Now(), r.err))
 			}
 		}
+
 		wanted := map[string]port.MirrorSpec{}
 		for _, spec := range run {
 			wanted[label(spec)] = spec
 		}
+
 		for key, w := range active {
 			if spec, ok := wanted[key]; !ok || spec != w.spec {
 				stop(w)
 				delete(active, key)
 			}
 		}
+
 		for key, spec := range wanted {
 			if _, ok := active[key]; !ok {
 				active[key] = s.start(ctx, spec, opts, engines, report)
 			}
 		}
+
 		if !sel.All {
 			<-ctx.Done()
 			return
 		}
+
 		if s.timer.Sleep(ctx, ConfigPoll) != nil {
 			return
 		}
+
 		if again, err := s.config.Mirrors(); err == nil {
 			specs = again
 		} else {
@@ -375,6 +436,7 @@ func (s *Service) start(
 	ctx context.Context, spec port.MirrorSpec, opts port.MirrorRunOptions, engines *openEngines, report func(port.MirrorPass),
 ) *watching {
 	ctx, cancel := context.WithCancel(ctx)
+
 	w := &watching{spec: spec, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
@@ -385,16 +447,20 @@ func (s *Service) start(
 			if err == nil {
 				err = eng.Watch(ctx, spec, opts, report)
 			}
+
 			if err == nil || ctx.Err() != nil {
 				return
 			}
+
 			report(failedPass(spec, opts, s.timer.Now(), err))
+
 			backoff = min(max(backoff*backoffGrowth, firstBackoff), maxBackoff)
 			if s.timer.Sleep(ctx, backoff) != nil {
 				return
 			}
 		}
 	}()
+
 	return w
 }
 
@@ -411,30 +477,40 @@ type openEngines struct {
 	open    map[string]openEngine
 }
 
+// get returns the engine for profile, opening it on the first call and reusing it afterwards. The error names the
+// profile when it is not empty.
 func (o *openEngines) get(profile string) (port.MirrorEngine, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+
 	if e, ok := o.open[profile]; ok {
 		return e.engine, nil
 	}
+
 	engine, release, err := o.engines.Open(profile)
 	if err != nil {
 		if profile == "" {
 			return nil, err
 		}
+
 		return nil, fmt.Errorf("profile %s: %w", profile, err)
 	}
+
 	o.open[profile] = openEngine{engine: engine, release: release}
+
 	return engine, nil
 }
 
+// release releases every opened engine and forgets them, so a later get opens them again.
 func (o *openEngines) release() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+
 	for _, e := range o.open {
 		if e.release != nil {
 			_ = e.release()
 		}
 	}
+
 	o.open = map[string]openEngine{}
 }

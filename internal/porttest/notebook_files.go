@@ -30,10 +30,12 @@ type NotebookFiles struct {
 	Err    error
 }
 
+// failure returns Err when FailAt equals op, and nil otherwise.
 func (f *NotebookFiles) failure(op string) error {
 	if f.FailAt == op {
 		return f.Err
 	}
+
 	return nil
 }
 
@@ -41,13 +43,16 @@ func (f *NotebookFiles) failure(op string) error {
 func (f *NotebookFiles) Open(name string) (io.ReadCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if err := f.failure("open"); err != nil {
 		return nil, err
 	}
+
 	b, ok := f.Data[name]
 	if !ok {
 		return nil, fs.ErrNotExist
 	}
+
 	return io.NopCloser(bytes.NewReader(bytes.Clone(b))), nil
 }
 
@@ -57,12 +62,16 @@ func (f *NotebookFiles) Stage(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if f.Data == nil {
 		f.Data = map[string][]byte{}
 	}
+
 	f.Data["stage"] = b
+
 	return "stage", nil
 }
 
@@ -70,7 +79,9 @@ func (f *NotebookFiles) Stage(r io.Reader) (string, error) {
 func (f *NotebookFiles) Remove(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	delete(f.Data, name)
+
 	return f.failure("remove")
 }
 
@@ -81,10 +92,12 @@ func (f *NotebookFiles) Save(source, dest, _ string, w io.Writer) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
+
 	if dest == "-" {
 		_, err = io.Copy(w, r)
 		return err
 	}
+
 	return f.Produce(context.Background(), dest, func(w io.Writer) error { _, err := io.Copy(w, r); return err })
 }
 
@@ -93,19 +106,25 @@ func (f *NotebookFiles) Produce(ctx context.Context, name string, write func(io.
 	if err := f.failure("produce"); err != nil {
 		return err
 	}
+
 	var b bytes.Buffer
 	if err := write(&b); err != nil {
 		return err
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if f.Data == nil {
 		f.Data = map[string][]byte{}
 	}
+
 	f.Data[name] = bytes.Clone(b.Bytes())
+
 	return nil
 }
 
@@ -114,6 +133,7 @@ func (f *NotebookFiles) Destination(dest, name string) (string, error) {
 	if dest == "" {
 		dest = name
 	}
+
 	return dest, f.failure("destination")
 }
 
@@ -124,9 +144,11 @@ func (f *NotebookFiles) MkdirAll(string) error { return f.failure("mkdir") }
 func (f *NotebookFiles) ModTime(name string) (time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if _, ok := f.Data[name]; !ok {
 		return time.Time{}, fs.ErrNotExist
 	}
+
 	return f.Times[name], f.failure("mtime")
 }
 
@@ -134,10 +156,13 @@ func (f *NotebookFiles) ModTime(name string) (time.Time, error) {
 func (f *NotebookFiles) SetModTime(name string, t time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if f.Times == nil {
 		f.Times = map[string]time.Time{}
 	}
+
 	f.Times[name] = t
+
 	return f.failure("settime")
 }
 
@@ -150,10 +175,13 @@ func (f *NotebookFiles) PreviewDir() (string, error) {
 func (f *NotebookFiles) LocalInput(name string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if err := f.failure("open"); err != nil {
 		return false, err
 	}
+
 	_, ok := f.Data[name]
+
 	return ok, nil
 }
 
@@ -164,17 +192,21 @@ func (*NotebookFiles) IsDir(string) bool { return false }
 func (f *NotebookFiles) Info(name string) (port.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if err := f.failure("info"); err != nil {
 		return port.FileInfo{}, err
 	}
+
 	if b, ok := f.Data[name]; ok {
 		return port.FileInfo{Exists: true, Regular: true, Size: int64(len(b)), Modified: f.Times[name]}, nil
 	}
+
 	for key := range f.Data {
 		if strings.HasPrefix(key, name+string(filepath.Separator)) {
 			return port.FileInfo{Exists: true, Dir: true}, nil
 		}
 	}
+
 	return port.FileInfo{}, nil
 }
 
@@ -182,15 +214,19 @@ func (f *NotebookFiles) Info(name string) (port.FileInfo, error) {
 func (f *NotebookFiles) Walk(dir string) ([]port.LocalFile, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if err := f.failure("walk"); err != nil {
 		return nil, err
 	}
+
 	var out []port.LocalFile
+
 	for _, key := range slices.Sorted(maps.Keys(f.Data)) {
 		if rel, ok := strings.CutPrefix(key, dir+string(filepath.Separator)); ok {
 			out = append(out, port.LocalFile{Rel: filepath.ToSlash(rel), Regular: true, Size: int64(len(f.Data[key]))})
 		}
 	}
+
 	return out, nil
 }
 
@@ -198,13 +234,16 @@ func (f *NotebookFiles) Walk(dir string) ([]port.LocalFile, error) {
 func (f *NotebookFiles) Hash(name string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	if err := f.failure("hash"); err != nil {
 		return "", err
 	}
+
 	b, ok := f.Data[name]
 	if !ok {
 		return "", fs.ErrNotExist
 	}
+
 	return ContentHash(b), nil
 }
 
@@ -219,26 +258,42 @@ func (f *NotebookFiles) OpenRoot(dir string) (port.OutputDirectory, error) {
 	if err := f.MkdirAll(dir); err != nil {
 		return nil, err
 	}
+
 	return &outputDirectory{files: f, dir: dir}, nil
 }
 
+// outputDirectory is an output directory double that forwards every call to NotebookFiles with the names joined to
+// dir.
 type outputDirectory struct {
 	files *NotebookFiles
 	dir   string
 }
 
+// Close does nothing because the files live in the shared NotebookFiles.
 func (d *outputDirectory) Close() error { return nil }
+
+// Open opens the file name inside the directory.
 func (d *outputDirectory) Open(n string) (io.ReadCloser, error) {
 	return d.files.Open(filepath.Join(d.dir, n))
 }
+
+// Info returns the metadata of the file name inside the directory.
 func (d *outputDirectory) Info(n string) (port.FileInfo, error) {
 	return d.files.Info(filepath.Join(d.dir, n))
 }
+
+// MkdirAll forwards to NotebookFiles.MkdirAll with the name joined to the directory.
 func (d *outputDirectory) MkdirAll(n string) error { return d.files.MkdirAll(filepath.Join(d.dir, n)) }
-func (d *outputDirectory) Remove(n string) error   { return d.files.Remove(filepath.Join(d.dir, n)) }
+
+// Remove deletes the file name inside the directory.
+func (d *outputDirectory) Remove(n string) error { return d.files.Remove(filepath.Join(d.dir, n)) }
+
+// SetModTime sets the modification time of the file name inside the directory.
 func (d *outputDirectory) SetModTime(n string, t time.Time) error {
 	return d.files.SetModTime(filepath.Join(d.dir, n), t)
 }
+
+// Produce writes the file name inside the directory from what w emits.
 func (d *outputDirectory) Produce(ctx context.Context, n string, w func(io.Writer) error) error {
 	return d.files.Produce(ctx, filepath.Join(d.dir, n), w)
 }

@@ -42,6 +42,7 @@ func New(svc Services, streams Streams) *cobra.Command {
 	return newRoot(cliutil.NewEnv(streams, cliutil.Fixed(svc)))
 }
 
+// newRoot returns the root command with every command group added.
 func newRoot(env *cliutil.Env) *cobra.Command {
 	root := &cobra.Command{Use: "snctl",
 		Short: "Manage Supernote cloud files and read notebooks",
@@ -110,6 +111,7 @@ func newRoot(env *cliutil.Env) *cobra.Command {
 	root.SetHelpCommandGroupID(account.GroupID)
 	root.SetCompletionCommandGroupID(account.GroupID)
 	initBuiltinHelp(root)
+
 	return root
 }
 
@@ -121,7 +123,9 @@ func Run(ctx context.Context, args []string, streams Streams, factory Factory) (
 			err = closeErr
 		}
 	}()
+
 	root := newRoot(env) //nolint:contextcheck // handlers obtain the execution context from Cobra after ExecuteContext
 	root.SetArgs(args)
+
 	return cliutil.Interrupted(ctx, root.ExecuteContext(ctx))
 }

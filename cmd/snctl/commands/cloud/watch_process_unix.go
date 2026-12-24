@@ -21,6 +21,7 @@ func runCommand(cmd *exec.Cmd) error {
 		if errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone
 		}
+
 		return err
 	}
 	err := cmd.Run()
@@ -28,5 +29,6 @@ func runCommand(cmd *exec.Cmd) error {
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
+
 	return err
 }

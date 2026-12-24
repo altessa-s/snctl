@@ -18,13 +18,18 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
+// TestPaths expects debug paths to print the config file path of the services and to return the error when the services
+// cannot be built.
 func TestPaths(t *testing.T) {
 	t.Parallel()
+
 	build := func(e *cliutil.Env) []*cobra.Command { return []*cobra.Command{debug.New(e)} }
+
 	r := clitest.Exec(t, cliutil.Services{Paths: port.Paths{ConfigFile: "/config/config.toml"}}, clitest.Options{}, build, "debug", "paths", "--json")
 	if r.Error != nil || !strings.Contains(r.Out, "/config/config.toml") {
 		t.Fatalf("%+v", r)
 	}
+
 	r = clitest.Exec(t, cliutil.Services{}, clitest.Options{Factory: func(context.Context, cliutil.Request) (cliutil.Services, func() error, error) {
 		return cliutil.Services{}, nil, errors.New("broken")
 	}}, build, "debug", "paths")

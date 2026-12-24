@@ -16,6 +16,7 @@ func handleBudget() int {
 	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim); err != nil || lim.Cur == 0 {
 		return minBudget
 	}
+
 	return int(max(lim.Cur/shareOfLimit, minBudget)) // #nosec G115 -- half a descriptor limit fits an int
 }
 

@@ -32,19 +32,24 @@ var _ port.Opener = Command{}
 func (c Command) Open(ctx context.Context, path string) error {
 	args := append(slices.Clone(c.Args), path)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), c.Name, args...) // #nosec G204 -- the system's opener, given a file as one argument, no shell
+
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open %s with %s: %w", path, c.Name, err)
 	}
+
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+
 	timer := time.NewTimer(c.Grace)
 	defer timer.Stop()
+
 	select {
 	case err := <-done:
 		if err != nil {
 			return fmt.Errorf("open %s with %s: %w", path, c.Name, err)
 		}
+
 		return nil
 	case <-timer.C:
 		return nil

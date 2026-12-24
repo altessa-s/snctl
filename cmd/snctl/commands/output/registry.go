@@ -44,6 +44,7 @@ type Streamer interface {
 	Stream(w io.Writer, cols []Column, s Style) (Emitter, error)
 }
 
+// registry holds the renderers by format name.
 type registry struct {
 	mu        sync.RWMutex
 	renderers map[string]Renderer
@@ -61,6 +62,7 @@ var renderers = &registry{renderers: map[string]Renderer{ //nolint:gochecknoglob
 func Register(name string, r Renderer) {
 	renderers.mu.Lock()
 	defer renderers.mu.Unlock()
+
 	renderers.renderers[name] = r
 }
 
@@ -68,7 +70,9 @@ func Register(name string, r Renderer) {
 func Lookup(name string) (Renderer, bool) {
 	renderers.mu.RLock()
 	defer renderers.mu.RUnlock()
+
 	r, ok := renderers.renderers[name]
+
 	return r, ok
 }
 
@@ -76,11 +80,14 @@ func Lookup(name string) (Renderer, bool) {
 func Names() []string {
 	renderers.mu.RLock()
 	defer renderers.mu.RUnlock()
+
 	names := make([]string, 0, len(renderers.renderers))
 	for n := range renderers.renderers {
 		names = append(names, n)
 	}
+
 	slices.Sort(names)
+
 	return names
 }
 
@@ -90,6 +97,7 @@ func Stream(w io.Writer, r Renderer, cols []Column, s Style) (Emitter, error) {
 	if st, ok := r.(Streamer); ok {
 		return st.Stream(w, cols, s)
 	}
+
 	return &buffered{w: w, r: r, s: s, table: Table{Columns: cols}}, nil
 }
 
@@ -101,11 +109,13 @@ type buffered struct {
 	table Table
 }
 
+// Row buffers r.
 func (b *buffered) Row(r Row) error {
 	b.table.Rows = append(b.table.Rows, r.Cells)
 	return nil
 }
 
+// End renders the buffered rows and the final value.
 func (b *buffered) End(final any) error {
 	return b.r.Render(b.w, Result{JSON: final, Doc: Doc{b.table}}, b.s)
 }

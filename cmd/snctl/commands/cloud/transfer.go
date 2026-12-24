@@ -21,12 +21,15 @@ import (
 // summarizes the rest.
 const planLines = 20
 
+// local returns the local file service for the command.
 func local(cmd *cobra.Command, env *cliutil.Env) (port.LocalFiles, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.LocalFiles { return s.Local })
 }
 
+// get returns the command that downloads one file.
 func get(env *cliutil.Env) *cobra.Command {
 	var destination string
+
 	cmd := &cobra.Command{Use: "get <path>", Short: "Download a file's original", GroupID: cliutil.GroupRead,
 		Long: `Download a file's original bytes at an exact tablet path to a local file or
 directory (the current directory by default). The body is verified against
@@ -43,6 +46,7 @@ snctl get DOCUMENT/Document/Paper.pdf -o - > paper.pdf`,
 			if len(args) > 0 {
 				return nil, cobra.ShellCompDirectiveDefault
 			}
+
 			return complete(env, false)(cmd, args, word)
 		},
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
@@ -50,21 +54,27 @@ snctl get DOCUMENT/Document/Paper.pdf -o - > paper.pdf`,
 			if err != nil {
 				return err
 			}
+
 			if destination == "-" && env.JSON(cmd) {
 				return cliutil.Usagef("stdout download cannot be combined with JSON")
 			}
+
 			p, done := cliutil.TransferBytes(env.ProgressStreams(cmd), "download")
 			defer done()
+
 			status, err := svc.Get(cmd.Context(), args[0], destination, env.Streams.Out, p)
 			if err != nil {
 				return err
 			}
+
 			if destination == "-" {
 				return nil
 			}
+
 			return success(cmd, env, status)
 		}}
 	cmd.Flags().StringVarP(&destination, "output", "o", ".", "file or directory to write, or - for stdout")
+
 	return cmd
 }
 
@@ -73,15 +83,19 @@ snctl get DOCUMENT/Document/Paper.pdf -o - > paper.pdf`,
 func transferResult(r port.TransferReport) output.Result {
 	table := output.Table{Columns: []output.Column{{Title: "status"}, {Title: "cloud"}, {Title: "local"},
 		{Title: columnSize, Role: output.RoleSize}, {Title: "reason"}}}
+
 	for _, item := range r.Items {
 		size := output.Size(item.Size)
 		if item.Folder {
 			size = output.Text("")
 		}
+
 		table.Rows = append(table.Rows, []output.Cell{output.Text(item.Status), output.Path(item.Cloud),
 			output.Path(item.Local), size, output.Text(item.Reason)})
 	}
+
 	var fields []output.Field
+
 	for _, status := range []string{port.StatusDownloaded, port.StatusCached, port.StatusUploaded, port.StatusRenamed, port.StatusDuplicate,
 		port.StatusReplaced, port.StatusCreated,
 		port.StatusUpload, port.StatusReplace, port.StatusCreate, port.StatusUnchanged, port.StatusDeleted,
@@ -90,16 +104,20 @@ func transferResult(r port.TransferReport) output.Result {
 			fields = append(fields, output.Field{Key: status, Value: output.Count(n)})
 		}
 	}
+
 	if r.Counts == nil {
 		r.Counts = map[string]int{}
 	}
+
 	if r.Items == nil {
 		r.Items = []port.TransferItem{}
 	}
+
 	doc := output.Doc{table}
 	if len(fields) > 0 {
 		doc = append(doc, output.Record{Fields: fields})
 	}
+
 	return output.Result{JSON: r, Doc: doc}
 }
 
@@ -109,7 +127,9 @@ func emitTransfer(cmd *cobra.Command, env *cliutil.Env, r port.TransferReport, e
 	if r.Items == nil {
 		return err
 	}
+
 	warnUploads(env, r)
+
 	return errors.Join(env.Emit(cmd, transferResult(r)), err)
 }
 
@@ -119,31 +139,39 @@ func confirmPlan(cmd *cobra.Command, env *cliutil.Env, question string) func(por
 	return func(r port.TransferReport) error {
 		if env.Streams.IsTerminal && !cliutil.Yes(cmd) {
 			shown := 0
+
 			for _, item := range r.Items {
 				if item.Status != port.StatusCreate && item.Status != port.StatusUpload && item.Status != port.StatusReplace {
 					continue
 				}
+
 				if shown++; shown <= planLines {
 					_, _ = fmt.Fprintf(env.Streams.Err, "  %-8s %s\n", item.Status, item.Cloud) //nolint:errcheck // a prompt
 				}
 			}
+
 			if shown > planLines {
 				_, _ = fmt.Fprintf(env.Streams.Err, "  ... and %d more\n", shown-planLines) //nolint:errcheck // a prompt
 			}
 		}
+
 		return cliutil.Confirm(cmd, env, fmt.Sprintf(question, planSummary(r)))
 	}
 }
 
 // planSummary counts the changes a plan makes, for its question.
 func planSummary(r port.TransferReport) string {
-	var parts []string
-	var bytes int64
+	var (
+		parts []string
+		bytes int64
+	)
+
 	for _, item := range r.Items {
 		if item.Status == port.StatusUpload || item.Status == port.StatusReplace {
 			bytes += item.Size
 		}
 	}
+
 	for _, c := range []struct {
 		status, one, many string
 	}{{port.StatusUpload, "upload 1 file", "upload %d files"}, {port.StatusReplace, "replace 1 file", "replace %d files"},
@@ -156,17 +184,23 @@ func planSummary(r port.TransferReport) string {
 			parts = append(parts, fmt.Sprintf(c.many, n))
 		}
 	}
+
 	return strings.Join(parts, ", ") + " (" + output.HumanSize(bytes) + ")"
 }
 
+// library returns the library service for the command.
 func library(cmd *cobra.Command, env *cliutil.Env) (port.Library, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Library { return s.Library })
 }
 
+// put returns the command that uploads one file.
 func put(env *cliutil.Env) *cobra.Command {
-	var to, name string
-	var marks bool
-	var o port.UploadOptions
+	var (
+		to, name string
+		marks    bool
+		o        port.UploadOptions
+	)
+
 	cmd := &cobra.Command{Use: "put <file|->... [destination]", Short: "Upload files to a tablet folder or full path", GroupID: cliutil.GroupWrite,
 		Long: `Uploads files into a tablet folder. The destination is --to, or else the
 last argument: a folder, or for one file a full path including its new
@@ -197,51 +231,36 @@ a twin or failed listing is exit 6, with no rollback.`,
 			if len(args) == 0 || cmd.Flags().Changed("to") {
 				return nil, cobra.ShellCompDirectiveDefault
 			}
+
 			return complete(env, false)(cmd, args, word)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := port.PutRequest{Destination: to, Folder: to != "", Name: name}
-			sources := args
-			if to == "" {
-				if len(args) < pairArgs {
-					return cliutil.Usagef("put needs a destination: a folder, a full path, or --to")
-				}
-				sources, req.Destination = args[:len(args)-1], args[len(args)-1]
+			req, err := putRequest(cmd, env, args, to, name, o.DryRun)
+			if err != nil {
+				return err
 			}
-			for _, s := range sources {
-				src := port.PutSource{Path: s}
-				if s == "-" {
-					if !o.DryRun && !cliutil.Yes(cmd) {
-						return cliutil.Usagef("put -: standard input carries the file, so it cannot answer a question; pass --yes")
-					}
-					src.Stdin = env.Streams.In
-				}
-				req.Sources = append(req.Sources, src)
-			}
+
 			svc, err := library(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			question := "Put into " + req.Destination + ": %s?"
 			o.Confirm = confirmPlan(cmd, env, question)
 			p, done := cliutil.Transfer(env.ProgressStreams(cmd), "uploading")
 			o.Progress = p
 			r, err := svc.Put(cmd.Context(), req, o)
+
 			done()
+
 			if o.DryRun || r.Items == nil || r.Counts[port.StatusRenamed] > 0 || r.Counts[port.StatusDuplicate] > 0 {
 				return emitTransfer(cmd, env, r, err)
 			}
+
 			warnUploads(env, r)
-			entries := []port.Entry{}
-			for _, item := range r.Items {
-				switch {
-				case item.Entry != nil:
-					entries = append(entries, *item.Entry)
-				case item.Status == port.StatusFailed || item.Status == port.StatusExists:
-					cliutil.Notef(env.Streams.Err, "put: %s: %s", item.Local, item.Reason)
-				}
-			}
-			entries = port.FoldMarks(entries, marks)
+
+			entries := port.FoldMarks(putEntries(env, r), marks)
+
 			return errors.Join(emitFiles(cmd, env, entriesResult(entries), len(entries) > 0), err)
 		}}
 	cmd.Flags().BoolVar(&marks, "marks", false, "show raw .mark entries in the uploaded file listing")
@@ -250,12 +269,64 @@ a twin or failed listing is exit 6, with no rollback.`,
 	cmd.Flags().BoolVar(&o.Replace, "replace", false, "overwrite a cloud file of the same name")
 	cmd.Flags().BoolVar(&o.DryRun, "dry-run", false, "check the files and the destination; upload nothing")
 	cliutil.CompleteFlag(cmd, "to", complete(env, true))
+
 	return cmd
 }
 
+// putRequest builds put's request from its arguments: the sources, and the destination from --to or else the last
+// argument. Standard input as a source needs --yes or --dry-run, since it cannot also answer the confirmation.
+func putRequest(cmd *cobra.Command, env *cliutil.Env, args []string, to, name string, dryRun bool) (port.PutRequest, error) {
+	req := port.PutRequest{Destination: to, Folder: to != "", Name: name}
+
+	sources := args
+	if to == "" {
+		if len(args) < pairArgs {
+			return req, cliutil.Usagef("put needs a destination: a folder, a full path, or --to")
+		}
+
+		sources, req.Destination = args[:len(args)-1], args[len(args)-1]
+	}
+
+	for _, s := range sources {
+		src := port.PutSource{Path: s}
+		if s == "-" {
+			if !dryRun && !cliutil.Yes(cmd) {
+				return req, cliutil.Usagef("put -: standard input carries the file, so it cannot answer a question; pass --yes")
+			}
+
+			src.Stdin = env.Streams.In
+		}
+
+		req.Sources = append(req.Sources, src)
+	}
+
+	return req, nil
+}
+
+// putEntries returns the entries put created, in report order, and notes each failed or existing file on standard
+// error.
+func putEntries(env *cliutil.Env, r port.TransferReport) []port.Entry {
+	entries := []port.Entry{}
+
+	for _, item := range r.Items {
+		switch {
+		case item.Entry != nil:
+			entries = append(entries, *item.Entry)
+		case item.Status == port.StatusFailed || item.Status == port.StatusExists:
+			cliutil.Notef(env.Streams.Err, "put: %s: %s", item.Local, item.Reason)
+		}
+	}
+
+	return entries
+}
+
+// mget returns the command that downloads many files.
 func mget(env *cliutil.Env) *cobra.Command {
-	var dir string
-	var o port.MirrorOptions
+	var (
+		dir string
+		o   port.MirrorOptions
+	)
+
 	cmd := &cobra.Command{Use: "mget <folder> -o <dir>", Short: "Download a cloud folder, keeping the tree", GroupID: cliutil.GroupRead,
 		Long: `Downloads every file below a cloud folder ("/" for everything) into a
 local directory, keeping the folder tree. Names are made safe for the
@@ -286,24 +357,30 @@ cloud and no confirmation is asked.`,
 			if err != nil {
 				return err
 			}
+
 			p, done := cliutil.Transfer(env.ProgressStreams(cmd), "downloading")
 			o.Progress = p
 			r, err := svc.Mirror(cmd.Context(), args[0], dir, o)
+
 			done()
+
 			return emitTransfer(cmd, env, r, err)
 		}}
 	cmd.Flags().StringVarP(&dir, "output", "o", "", "directory to write into")
 	cmd.Flags().BoolVar(&o.Incremental, "incremental", false, "skip files recorded as unchanged")
 	cmd.Flags().BoolVar(&o.Delete, "delete", false, "remove recorded files the folder no longer holds")
 	cmd.Flags().BoolVar(&o.Force, "force", false, "carry out deletions the guard refuses")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "downloads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("downloads"))
 	cliutil.CompleteFlag(cmd, "output", cliutil.CompleteDirs)
 	_ = cmd.MarkFlagRequired("output") //nolint:errcheck // the flag exists
+
 	return cmd
 }
 
+// mput returns the command that uploads many files.
 func mput(env *cliutil.Env) *cobra.Command {
 	var o port.UploadOptions
+
 	cmd := &cobra.Command{Use: "mput <dir> [folder]", Short: "Upload a local tree into a cloud folder", GroupID: cliutil.GroupWrite,
 		Long: `Uploads the files below a local directory into a cloud folder, "/" by
 default, creating the subfolders the directory has: with "/" a directory
@@ -334,6 +411,7 @@ partial failures.`,
 			if len(args) == 0 {
 				return cliutil.CompleteDirs(cmd, args, word)
 			}
+
 			return complete(env, true)(cmd, args, word)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -341,28 +419,35 @@ partial failures.`,
 			if err != nil {
 				return err
 			}
+
 			folder := "/"
 			if len(args) == pairArgs {
 				folder = args[1]
 			}
+
 			o.Confirm = confirmPlan(cmd, env, "Below "+folder+": %s?")
 			p, done := cliutil.Transfer(env.ProgressStreams(cmd), "uploading")
 			o.Progress = p
 			r, err := svc.Upload(cmd.Context(), args[0], folder, o)
+
 			done()
+
 			return emitTransfer(cmd, env, r, err)
 		}}
 	cmd.Flags().BoolVar(&o.Incremental, "incremental", false, "skip files the cloud holds with the same size and hash")
 	cmd.Flags().BoolVar(&o.Replace, "replace", false, "overwrite cloud files of the same name")
 	cmd.Flags().BoolVar(&o.DryRun, "dry-run", false, "print the plan; upload nothing")
-	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, "uploads at a time (0: 4)")
+	cmd.Flags().IntVarP(&o.Jobs, "jobs", "j", 0, port.JobsHelp("uploads"))
+
 	return cmd
 }
 
+// warnUploads prints a warning for each upload in r that did not finish cleanly.
 func warnUploads(env *cliutil.Env, r port.TransferReport) {
 	for _, warning := range r.Warnings {
 		cliutil.Notef(env.Streams.Err, "warning: %s", warning)
 	}
+
 	for _, item := range r.Items {
 		if item.Status == port.StatusRenamed || item.Status == port.StatusDuplicate || item.Status == port.StatusUploaded && item.Reason != "" {
 			cliutil.Notef(env.Streams.Err, "warning: %s: %s", item.Cloud, item.Reason)

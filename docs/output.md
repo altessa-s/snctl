@@ -17,7 +17,7 @@ Plain output uses tab-separated fields without headings for tables, `key<TAB>val
 lines for records, and a terminating newline. A TAB, line break or backslash
 inside a value is written as `\t`, `\n`, `\r` or `\\`, so each field stays on its
 line; a Windows path appears with doubled backslashes. JSON answers are indented and use stable
-snake_case field names, preserves integer precision and has a terminating
+snake_case field names, preserve integer precision and have a terminating
 newline. Empty collections are `[]`, not `null`. Table output uses display
 widths, so combining characters and wide names align.
 
@@ -31,14 +31,13 @@ still written to stderr; `--quiet` does not confirm a change.
 
 Secret values never appear in status, migration or profile output. JSON masking
 helpers redact `accessToken`, `account`, `clientID`, passwords and authorization
-fields at any depth; name masking is separate from secret redaction. These
-helpers are not a license to print raw secret-store data.
+fields at any depth; name masking is separate from secret redaction. Raw secret-store data is never printed.
 
 ## Confirmation and exit status
 
-One rule, rmctl's: a command that changes the cloud asks first — `mkdir`,
+A command that changes the cloud asks first: `mkdir`,
 `put`, `mput`, `mv`, `rename`, `rm`, `restore`, `trash empty`, every task and
-digest change, handwriting upload — and so do `profile add`, `profile del` and
+digest change and handwriting upload. So do `profile add`, `profile del` and
 `secrets migrate`. A bulk change (`mput`, `put` of several files) shows its plan
 on a terminal before the question, and the question counts the uploads,
 replacements and folders. Only `y` or `yes` confirms. `--yes` bypasses the
@@ -67,13 +66,12 @@ Ctrl-C forces exit. Services are released when a normal command returns.
 ## Cloud output
 
 File listings carry `id`, `name`, `path`, `folder`, `size`, `hash`, `modified` and the
-additive nullable boolean `recognition`. Existing fields keep their types and
-meaning. `flags` is an ordered array of names (`recognition`, `highlights`),
+nullable boolean `recognition`. `flags` is an ordered array of names (`recognition`, `highlights`),
 empty as `[]`. A paired document gains `mark`, an object with the sidecar
 `id`, `name`, `path`, `folder`, `size`, `hash`, `modified` and `recognition`;
 size and modified time remain null when unavailable. No body is downloaded
 for pairing. `mark` is omitted when there is no unambiguous full-name sibling.
-`--marks` retains raw sidecar entries alongside the decorated document.
+`--marks` keeps raw sidecar entries alongside the decorated document.
 Identifiers are strings to preserve their precision in scripts. Account output
 contains the account name, user name, cloud, used/total byte counts and expiry;
 opaque private-cloud tokens have no expiry claim, represented as JSON null.
@@ -88,14 +86,14 @@ to stderr. `watch --json` uses compact JSON lines, one announcement per line,
 with `type`, `kind`, `id` and `path`. Watch exits successfully on cancellation.
 `check --json` emits measured step objects with `name`, `status`, `duration_ns`
 and `detail`; statuses are `pass`, `fail` or `skipped`. Any failed step causes
-exit 1, and cleanup failures remain visible as their own steps. For a person
+exit 1, and cleanup failures appear as their own steps. For a person
 `check` prints three columns, the status, the time taken and the step: the time
 is rounded (`282ms`, `2.1s`, `1m23s`; `<1ms` for less, `-` for a step not run),
 and the reason a step failed or was skipped follows its name after a colon. The
 folder made by `check --write` is named in full once, in the step that creates
 it; later steps name files and folders relative to it.
 
-Questions name the change, including off-terminal refusals. Cloud errors intentionally discard arbitrary server messages to prevent credential
+Questions name the change, including off-terminal refusals. Cloud errors discard server messages to prevent credential
 reflection; failures outside recognized classifications print `cloud operation failed`.
 
 `ls` table columns are type (`d` or `-`), size, modified time,
@@ -105,14 +103,13 @@ Flags use fixed order: `R` for recognized handwriting and `H` for
 highlights/annotations (a full-name `.mark` sibling); empty cells render `-`.
 A one-line `Flags: R recognized handwriting, H highlights` legend goes to stderr
 before a nonempty human listing table/tree. JSON, plain output, empty results
-and `stat` records have no legend. The ordered vocabulary lives in one place.
-The existing nullable `recognition` field still distinguishes unknown notebooks
+and `stat` records have no legend. The nullable `recognition` field distinguishes unknown notebooks
 from inspected unrecognized ones; neither gets `R`. `--recognition` discovers
 unknown recognition without changing the human table layout.
 Plain output has no flags field. `ls`, name-based `find` and upload/result
-listings keep type, size, modified time and name/path, followed by ID when
-requested (always for trash). `--recognition` appends the existing yes/no/?/-
-recognition field to plain `ls` and name-based `find`. Plain `tree` keeps its
+listings show type, size, modified time and name/path, followed by ID when
+requested (always for trash). `--recognition` appends the yes/no/?/-
+recognition field to plain `ls` and name-based `find`. Plain `tree` prints
 indented name lines, with ID when requested and recognition only with
 `--recognition`. Scripts that need flags use `--json`.
 Name searches match either the document or its folded sidecar name, showing the
@@ -121,9 +118,9 @@ document with `H` in human output. `--marks` also shows raw sidecars. Orphans re
 Table `stat` uses labelled fields, including `flags`, and adds `mark_path`, `mark_size`
 and `mark_modified` when supplied for a paired document. Duplicate sidecars
 produce a warning on stderr and a document record without mark metadata.
-Plain `stat` retains its existing fields, without recognition, flags or mark metadata.
+Plain `stat` has no recognition, flags or mark metadata.
 Account capacity uses binary human-readable units;
-JSON retains exact byte counts. Removal reports recycle-bin versus permanent
+JSON carries exact byte counts. Removal reports recycle-bin versus permanent
 deletion explicitly. Conflicts never suggest an unsupported overwrite flag.
 
 ## Transfer reports
@@ -172,7 +169,7 @@ with available ranges;
 damaged notebooks return 1; missing native capabilities return 5.
 
 Drawing and transfer progress bars appear on stderr only when input and stderr
-are terminals. JSON suppresses progress; annotation-sheet notices and warnings remain on stderr.
+are terminals. JSON suppresses progress; annotation-sheet notices and warnings stay on stderr.
 
 `render -o -` streams a whole-notebook PDF or one page selected with `--page`.
 JSON and directory outputs are refused for stdout. Download bytes and drawn
@@ -181,7 +178,7 @@ pages are separate phases; a folder run reports completed documents out of total
 `text -o FILE` writes content in its selected text/Markdown/JSON format and
 reports completed paths (`{"paths":[...]}` in JSON). `find --text` reports
 FLAGS, path and comma-separated page numbers in table output. Plain output
-retains path, comma-separated page numbers and recognition; JSON
+has path, comma-separated page numbers and recognition; JSON
 uses `[{"entry":{...},"pages":[...]}]`. See [notebooks](notebooks.md).
 
 ## Scripts

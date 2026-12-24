@@ -5,6 +5,8 @@
 package cloud
 
 import (
+	"strconv"
+
 	"github.com/spf13/cobra"
 
 	"github.com/altessa-s/snctl/cmd/snctl/commands/cliutil"
@@ -12,10 +14,10 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
-const defaultSyncJobs = 4
-
+// newSync returns the command that synchronizes the cache with the cloud.
 func newSync(env *cliutil.Env) *cobra.Command {
 	var opts port.SyncOptions
+
 	cmd := &cobra.Command{Use: "sync [path]", Short: "Keep the listing and, with --files, bodies for offline reads", GroupID: cliutil.GroupRead,
 		Example: "snctl sync\nsnctl sync NOTE/Note --files -j 8\nsnctl --offline get NOTE/Note/Journal.note -o journal.note",
 		Long: `List the live library even when already current. Without --files only the
@@ -29,28 +31,36 @@ bodies, bytes and cache budget.`,
 			if opts.Jobs < 0 {
 				return cliutil.Usagef("--jobs must not be negative")
 			}
+
 			if disabled, _ := cmd.Flags().GetBool("no-cache"); disabled {
 				return cliutil.Usagef("sync requires the cache; remove --no-cache")
 			}
+
 			svc, err := cliutil.Need(cmd, env, func(s cliutil.Services) port.Syncer { return s.Syncer })
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) > 0 {
 				query = args[0]
 			}
+
 			update, done := cliutil.Transfer(env.ProgressStreams(cmd), "syncing")
 			defer done()
+
 			opts.Progress = update
+
 			r, err := svc.Sync(cmd.Context(), query, opts)
 			if err != nil {
 				return err
 			}
+
 			budget := output.Size(r.Budget)
 			if r.Budget == 0 {
 				budget = output.Text("unlimited")
 			}
+
 			return env.Emit(cmd, output.Fields(r,
 				output.Field{Key: "current", Value: output.Bool(r.Current)}, output.Field{Key: "path", Value: output.Path(r.Path)},
 				output.Field{Key: "documents", Value: output.Count(r.Documents)}, output.Field{Key: "fetched", Value: output.Count(r.Fetched)},
@@ -60,6 +70,7 @@ bodies, bytes and cache budget.`,
 		}}
 	cmd.Flags().BoolVar(&opts.Files, "files", false, "keep every file body below path")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "check the scope even when a complete sync is recorded")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", defaultSyncJobs, "concurrent downloads (0 uses 4)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", port.DefaultJobs, "concurrent downloads (0 uses "+strconv.Itoa(port.DefaultJobs)+")")
+
 	return cmd
 }

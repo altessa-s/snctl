@@ -2,9 +2,7 @@
 
 Back to the [README](../README.md).
 
-These Bash jobs use an authenticated profile. The commands were exercised with
-a full build and synthetic files on a local Supernote Private Cloud. Each
-Bash script was extracted, run against that account and checked with ShellCheck. Scheduler
+These Bash jobs use an authenticated profile. Scheduler
 definitions are installation examples. Save each script under the indicated name,
 make it executable, and run it once from the account that will schedule it.
 
@@ -40,7 +38,7 @@ make it executable, and run it once from the account that will schedule it.
   it with `-P name`. Use absolute binary and output paths in a scheduler.
   Set `SNCTL_CONFIG_DIR` and `SNCTL_CACHE_DIR` if the job needs non-default
   roots. Its user must have access to the selected secret store.
-- Refresh the listing online. Use `sync FOLDER --files` to retain the bodies
+- Refresh the listing online. Use `sync FOLDER --files` to store the bodies
   as well, then read with `--offline`. Allow enough cache space for the scope.
 
 | Exit | Meaning |
@@ -233,7 +231,7 @@ a new originals directory. Delete a checksum to force an export.
 
 Run `sn-highlights.sh DOCUMENT/Document/Reading/Paper.pdf ~/Vault/Paper.md`.
 The sibling `Paper.pdf.mark` supplies page numbers, comments and rectangles.
-The full build also reads passages from the source PDF. EPUBs retain the
+The full build also reads passages from the source PDF. For EPUBs the output has the
 geometry and comments. Warnings about unavailable passages go to stderr.
 
 ```bash

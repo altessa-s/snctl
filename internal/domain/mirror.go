@@ -56,25 +56,30 @@ func MirrorIgnored(rel string) bool {
 	if len(parts) == 0 || strings.EqualFold(parts[0], MirrorAnnotatedDir) || parts[0] == ".." {
 		return true
 	}
+
 	for _, p := range parts {
 		if strings.HasPrefix(p, ".") {
 			return true
 		}
 	}
+
 	base := strings.ToLower(parts[len(parts)-1])
 	if slices.Contains(systemFiles, base) {
 		return true
 	}
+
 	for _, p := range temporaryPrefixes {
 		if strings.HasPrefix(base, p) {
 			return true
 		}
 	}
+
 	for _, s := range temporarySuffixes {
 		if strings.HasSuffix(base, s) {
 			return true
 		}
 	}
+
 	return false
 }
 

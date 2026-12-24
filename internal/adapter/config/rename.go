@@ -19,6 +19,7 @@ func checkThenRename(from, to string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
 	return os.Rename(from, to)
 }
 
@@ -28,8 +29,10 @@ func pathErr(from string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if errors.Is(err, syscall.ENOENT) {
 		return &fs.PathError{Op: "rename", Path: from, Err: fs.ErrNotExist}
 	}
+
 	return &fs.PathError{Op: "rename", Path: from, Err: err}
 }

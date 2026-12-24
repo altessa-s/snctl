@@ -14,7 +14,9 @@ import "strings"
 // nothing is created at the top level itself.
 func Writable(name string) bool {
 	parts := strings.Split(strings.Trim(name, "/"), "/")
+
 	const below = 3
+
 	switch parts[0] {
 	case "NOTE":
 		return len(parts) >= below && (parts[1] == "Note" || parts[1] == "MyStyle")
@@ -23,6 +25,7 @@ func Writable(name string) bool {
 	case "":
 		return false
 	}
+
 	return len(parts) > 1
 }
 
@@ -37,17 +40,20 @@ func UploadSkip(name string, size int64) string {
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		base = name[i+1:]
 	}
+
 	switch {
 	case strings.HasPrefix(base, "."):
 		return "hidden file"
 	case size == 0:
 		return "empty file"
 	}
+
 	if dot := strings.LastIndex(base, "."); dot > 0 {
 		switch strings.ToLower(base[dot:]) {
 		case ".note", ".mark", ".pdf", ".epub":
 			return ""
 		}
 	}
+
 	return "not a .note, .mark, .pdf or .epub file"
 }

@@ -49,18 +49,23 @@ func New(vault port.SecretVault, endpoint, socket string, log io.Writer) (*Clien
 	if endpoint != "official" {
 		endpoints = sncloud.PrivateCloud(endpoint, false)
 	}
+
 	if socket != "" {
 		endpoints.SocketHost = socket
 	}
+
 	if log == nil {
 		log = io.Discard
 	}
+
 	logger := slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
 	c, err := sncloud.New(secretStore{vault}, sncloud.WithEndpoints(endpoints),
 		sncloud.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		return nil, errors.New("invalid cloud configuration")
 	}
+
 	return &Client{session: c, device: c.Device(), web: c.Files(), tasks: c.Tasks(), digests: c.Digests(), feed: c.Feed(),
 		endpoint: endpoint, logger: logger}, nil
 }
@@ -72,6 +77,7 @@ func (c *Client) Close() error { return c.failure("close", "", c.session.Close()
 func (c *Client) LogIn(ctx context.Context, account, password string, country ...int) (port.LoginResult, error) {
 	if c.sessionCache != nil {
 		old, _ := c.session.Account()
+
 		l, listingErr := c.sessionCache.Listing()
 		if old != account || listingErr != nil || l.Endpoint != c.cacheEndpoint() || l.Account != account {
 			if err := c.sessionCache.Clear(ctx); err != nil {
@@ -79,11 +85,14 @@ func (c *Client) LogIn(ctx context.Context, account, password string, country ..
 			}
 		}
 	}
+
 	var code *int
 	if len(country) > 0 {
 		code = &country[0]
 	}
+
 	result, err := c.session.LogIn(ctx, account, password, code)
+
 	return port.LoginResult{VerificationRequired: result == sncloud.VerificationRequired}, c.failure("login", "", err)
 }
 
@@ -104,6 +113,7 @@ func (c *Client) LogOut(ctx context.Context) error {
 			return err
 		}
 	}
+
 	return c.failure("logout", "", c.session.LogOut(ctx))
 }
 
@@ -119,42 +129,54 @@ func (c *Client) Info(ctx context.Context) (port.AccountInfo, error) {
 		if c.warning != nil {
 			c.warning("account used space and capacity are unavailable offline; reported as zero")
 		}
+
 		return port.AccountInfo{}, nil
 	}
+
 	account, err := c.session.Account()
 	if err != nil {
 		return port.AccountInfo{}, c.failure("info", "", err)
 	}
+
 	expiry, err := c.session.Expiry()
 	if err != nil {
 		return port.AccountInfo{}, c.failure("info", "", err)
 	}
+
 	user, err := c.web.User(ctx)
 	if err != nil {
 		return port.AccountInfo{}, c.failure("info", "", err)
 	}
+
 	capacity, err := c.web.Capacity(ctx)
+
 	return port.AccountInfo{Account: account, User: user.Name, Cloud: c.endpoint,
 		Used: capacity.Used, Total: capacity.Total, Expiry: expiry}, c.failure("info", "", err)
 }
 
-// The library store has no context parameter. Local vault operations use a
-// background context so cancellation cannot strand a partially saved session.
+// secretStore adapts a port.SecretVault to the library's secret store.
+// The library store takes no context, so vault calls use a background context and cancellation cannot leave a
+// half-saved session.
 type secretStore struct{ vault port.SecretVault }
 
+// Secret reads the secret under key from the vault.
 func (s secretStore) Secret(key sncloud.Secret) (string, error) {
 	value, _, err := s.vault.Get(context.Background(), string(key))
 	return value, err
 }
+
+// Keep writes value to the vault under key.
 func (s secretStore) Keep(value string, key sncloud.Secret) error {
 	return s.vault.Put(context.Background(), string(key), value)
 }
+
+// Discard deletes the secret under key from the vault.
 func (s secretStore) Discard(key sncloud.Secret) error {
 	return s.vault.Delete(context.Background(), string(key))
 }
 
-// Never propagate service messages or arbitrary store errors: either could
-// echo credentials. Preserve only classifications the CLI can safely display.
+// safe reduces err to a classification the CLI may print: cancellation, session, conflict, not found or a fixed
+// message. Service messages and store errors are dropped because they could echo credentials.
 func safe(err error) error {
 	switch {
 	case err == nil:

@@ -3,7 +3,7 @@
 Back to the [README](../README.md).
 
 `snctl watch --exec PROGRAM [-- ARG...]` follows Supernote announcements, prints
-its usual event stream, and runs a program for each batch.
+the event stream, and runs a program for each batch.
 
 - **Batches.** `--debounce` defaults to 2s from the first event in a batch.
   Runs happen one at a time in order. Up to 16 batches wait; another batch joins
@@ -22,7 +22,7 @@ its usual event stream, and runs a program for each batch.
   identical announcement fields during the window, so handlers should reconcile
   current state. An entirely suppressed batch makes no run and no listing.
   `connected` events and dropped counts are unaffected. Plain `watch` and the
-  printed stream with `--exec` remain raw protocol views; the window applies
+  printed stream with `--exec` are raw protocol views; the window applies
   only to execution and requires `--exec`.
 - **Arguments.** No shell or interpolation is used. Arguments after `--` go
   directly to the executable. `--shell` explicitly selects `sh -c`; arguments

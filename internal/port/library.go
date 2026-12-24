@@ -139,7 +139,7 @@ const (
 	StatusExists     = "exists"
 	StatusFailed     = "failed"
 	StatusCreated    = "created"
-	// The statuses of a dry run: what would happen.
+	// StatusUpload, StatusReplace and StatusCreate are the statuses of a dry run: what would happen.
 	StatusUpload  = "upload"
 	StatusReplace = "replace"
 	StatusCreate  = "create"
@@ -216,7 +216,7 @@ type Library interface {
 	Move(context.Context, string, string) error
 	Remove(context.Context, Entry, bool) error
 	Rename(context.Context, string, string) error
-	Mkdir(context.Context, string, bool, ...ChangeOptions) (Entry, error)
+	Mkdir(context.Context, string, bool, ChangeOptions) (Entry, error)
 	Usage(context.Context, string, int, bool) (UsageReport, error)
 	Duplicates(context.Context, string, bool) ([]DuplicateGroup, error)
 	Mirror(context.Context, string, string, MirrorOptions) (TransferReport, error)

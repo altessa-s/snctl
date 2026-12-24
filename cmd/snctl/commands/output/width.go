@@ -25,9 +25,11 @@ func Truncate(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
+
 	if Width(s) <= w {
 		return s
 	}
+
 	return runewidth.Truncate(s, w, ellipsis)
 }
 
@@ -36,10 +38,12 @@ func pad(s string, sw, w int, right bool) string {
 	if sw >= w {
 		return s
 	}
+
 	fill := strings.Repeat(" ", w-sw)
 	if right {
 		return fill + s
 	}
+
 	return s + fill
 }
 
@@ -55,11 +59,13 @@ func HumanSize(n int64) string {
 	if n < unit {
 		return fmt.Sprintf("%d B", n)
 	}
+
 	div, exp := int64(unit), 0
 	for m := n / unit; m >= unit && exp < maxPower; m /= unit {
 		div *= unit
 		exp++
 	}
+
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTP"[exp])
 }
 

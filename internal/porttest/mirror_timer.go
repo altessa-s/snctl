@@ -23,6 +23,8 @@ type Timer struct {
 	changed  chan struct{}
 }
 
+// sleeper is one pending Timer.Sleep call: its requested duration and the channel closed when the fake clock reaches
+// it.
 type sleeper struct {
 	d    time.Duration
 	done chan struct{}
@@ -37,16 +39,19 @@ var _ port.Timer = (*Timer)(nil)
 func (t *Timer) Now() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.now
 }
 
 // Sleep implements port.Timer.
 func (t *Timer) Sleep(ctx context.Context, d time.Duration) error {
 	s := sleeper{d: d, done: make(chan struct{})}
+
 	t.mu.Lock()
 	t.sleepers = append(t.sleepers, s)
 	t.signal()
 	t.mu.Unlock()
+
 	select {
 	case <-s.done:
 		return nil
@@ -58,8 +63,10 @@ func (t *Timer) Sleep(ctx context.Context, d time.Duration) error {
 				break
 			}
 		}
+
 		t.signal()
 		t.mu.Unlock()
+
 		return ctx.Err()
 	}
 }
@@ -74,6 +81,7 @@ func (t *Timer) signal() {
 func (t *Timer) Sleepers() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return len(t.sleepers)
 }
 
@@ -83,9 +91,11 @@ func (t *Timer) WaitSleepers(ctx context.Context, n int) bool {
 		t.mu.Lock()
 		got, changed := len(t.sleepers), t.changed
 		t.mu.Unlock()
+
 		if got >= n {
 			return true
 		}
+
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -98,11 +108,13 @@ func (t *Timer) WaitSleepers(ctx context.Context, n int) bool {
 func (t *Timer) Wake() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	var longest time.Duration
 	for _, s := range t.sleepers {
 		longest = max(longest, s.d)
 		close(s.done)
 	}
+
 	t.sleepers = nil
 	t.now = t.now.Add(longest)
 	t.signal()
@@ -112,5 +124,6 @@ func (t *Timer) Wake() {
 func (t *Timer) Jump(d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.now = t.now.Add(d)
 }

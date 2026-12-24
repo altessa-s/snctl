@@ -2,8 +2,8 @@
 
 Back to the [README](../README.md).
 
-These transcripts come from a local Supernote Private Cloud with sanitized
-notebook and PDF fixtures. Commands with jq select a few fields from the full
+These transcripts come from a local Supernote Private Cloud with sample
+notebooks and PDFs. Commands with jq select a few fields from the full
 answer. Times and account totals depend on the library.
 
 ## Browsing
@@ -94,7 +94,7 @@ $ snctl highlights DOCUMENT/Document/Reading/Paper.pdf --json | jq '[.highlights
 
 The PDF has no text under these rectangles. An empty string means the
 engine read the PDF. A null passage means text was unavailable. Markdown
-also retains the geometry and the comment.
+also has the geometry and the comment.
 
 ## Rendering
 

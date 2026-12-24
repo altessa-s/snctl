@@ -29,17 +29,20 @@ func Open(files port.NotebookFiles, dir string) (*Files, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Files{NotebookFiles: files, root: root, dir: dir}, nil
 }
 
 // Close releases the directory handle after workers and record writes finish.
 func (f *Files) Close() error { return f.root.Close() }
 
+// relative returns name as a path under the files directory, or an error when it escapes the directory.
 func (f *Files) relative(name string) (string, error) {
 	rel, err := filepath.Rel(f.dir, name)
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("output %s is outside its directory", name)
 	}
+
 	return rel, nil
 }
 
@@ -49,6 +52,7 @@ func (f *Files) Open(name string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return f.root.Open(rel)
 }
 
@@ -58,6 +62,7 @@ func (f *Files) Info(name string) (port.FileInfo, error) {
 	if err != nil {
 		return port.FileInfo{}, err
 	}
+
 	return f.root.Info(rel)
 }
 
@@ -67,6 +72,7 @@ func (f *Files) MkdirAll(name string) error {
 	if err != nil {
 		return err
 	}
+
 	return f.root.MkdirAll(rel)
 }
 
@@ -76,6 +82,7 @@ func (f *Files) Produce(ctx context.Context, name string, write func(io.Writer) 
 	if err != nil {
 		return err
 	}
+
 	return f.root.Produce(ctx, rel, write)
 }
 
@@ -91,6 +98,7 @@ func (f *Files) Copy(ctx context.Context, source, dest string) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
+
 	return f.Produce(ctx, dest, func(w io.Writer) error { _, err := io.Copy(w, r); return err })
 }
 
@@ -100,6 +108,7 @@ func (f *Files) Remove(name string) error {
 	if err != nil {
 		return err
 	}
+
 	return f.root.Remove(rel)
 }
 
@@ -109,12 +118,15 @@ func (f *Files) ModTime(name string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	if !info.Exists {
 		return time.Time{}, fs.ErrNotExist
 	}
+
 	if !info.Regular {
 		return time.Time{}, fmt.Errorf("skipped: %s is not a regular file", name)
 	}
+
 	return info.Modified, nil
 }
 
@@ -124,6 +136,7 @@ func (f *Files) SetModTime(name string, stamp time.Time) error {
 	if err != nil {
 		return err
 	}
+
 	return f.root.SetModTime(rel, stamp)
 }
 
@@ -133,6 +146,7 @@ func (f *Files) Destination(name, _ string) (string, error) {
 	if err == nil && info.Exists && !info.Regular {
 		err = fmt.Errorf("skipped: %s is not a regular file", name)
 	}
+
 	return name, err
 }
 

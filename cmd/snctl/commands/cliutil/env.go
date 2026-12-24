@@ -111,55 +111,69 @@ func (e *Env) Services(cmd *cobra.Command) (Services, error) {
 	if e.built {
 		return e.services, e.err
 	}
+
 	e.built = true
 	req := Request{Profile: Profile(cmd)}
+
 	req.ServiceEnv, _ = cmd.Flags().GetStringArray("service-env")
 	if len(req.ServiceEnv) > 0 {
 		if Profile(cmd) == "" {
 			req.Profile = ""
 		}
+
 		service, _ := cmd.Flags().GetBool("service")
 		if !service {
 			e.err = Usagef("--service-env requires --service")
 			return e.services, e.err
 		}
 	}
+
 	if req.Profile == "" {
 		req.Profile = e.Streams.getenv(ProfileEnv)
 	}
+
 	if cmd.Flags().Changed("offline") {
 		v, _ := cmd.Flags().GetBool("offline")
 		req.Offline = &v
 	}
+
 	req.NoCache, _ = cmd.Flags().GetBool("no-cache")
 	if req.NoCache && (cmd.CommandPath() == "snctl login" || cmd.CommandPath() == "snctl logout") {
 		e.err = Usagef("remove --no-cache: session changes must clear the profile cache")
 		return e.services, e.err
 	}
+
 	req.ReadOnly = offlineAllowed(cmd.CommandPath())
 	req.Completion = e.completing
 	req.Verbose, _ = cmd.Flags().GetBool(FlagVerbose)
+
 	e.services, e.closer, e.err = e.factory(cmd.Context(), req)
 	if e.err == nil && e.services.Offline && !req.ReadOnly && !req.Completion {
 		e.err = Usagef("%s is unavailable offline", cmd.CommandPath())
 	}
+
 	if e.err == nil && req.Offline != nil && *req.Offline && !req.ReadOnly && !req.Completion {
 		e.err = Usagef("%s is unavailable offline", cmd.CommandPath())
 	}
+
 	return e.services, e.err
 }
 
 // Close releases the services if they were built.
 func (e *Env) Close() error {
 	var errs []error
+
 	for _, c := range []*func() error{&e.closer} {
 		if *c == nil {
 			continue
 		}
+
 		closer := *c
 		*c = nil
+
 		errs = append(errs, closer())
 	}
+
 	return errors.Join(errs...)
 }
 
@@ -168,6 +182,7 @@ func Profile(cmd *cobra.Command) string {
 	if f := cmd.Flags().Lookup(FlagProfile); f != nil && f.Changed {
 		return f.Value.String()
 	}
+
 	return ""
 }
 
@@ -179,6 +194,7 @@ func ProfileName(cmd *cobra.Command) string {
 	if p := Profile(cmd); p != "" {
 		return p
 	}
+
 	return DefaultProfile
 }
 
@@ -195,14 +211,17 @@ var ErrNoService = errors.New("snctl: this command is not available in this buil
 // a service the factory left nil is [ErrNoService].
 func Need[T any](cmd *cobra.Command, env *Env, pick func(Services) T) (T, error) {
 	var zero T
+
 	svc, err := env.Services(cmd)
 	if err != nil {
 		return zero, err
 	}
+
 	s := pick(svc)
 	if any(s) == nil {
 		return zero, ErrNoService
 	}
+
 	return s, nil
 }
 
@@ -220,6 +239,7 @@ func AddPersistentFlags(root *cobra.Command, env *Env) {
 	flags.String(FlagColor, ColorAuto, "color a table: auto, always or never")
 	flags.BoolP(FlagVerbose, "v", false, "log what happens on standard error")
 	flags.BoolP(FlagYes, "y", false, "confirm a command that changes settings or cloud data")
+
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		_, err := env.Output(cmd)
 		return err
@@ -247,9 +267,11 @@ func (e *Env) EffectiveProfile(cmd *cobra.Command) string {
 	if name == "" {
 		name = e.Streams.getenv(ProfileEnv)
 	}
+
 	if name == "" {
 		name = DefaultProfile
 	}
+
 	return name
 }
 
@@ -258,6 +280,7 @@ func (e *Env) SelectedProfile(cmd *cobra.Command) string {
 	if name := Profile(cmd); name != "" {
 		return name
 	}
+
 	return e.Streams.getenv(ProfileEnv)
 }
 
@@ -269,5 +292,6 @@ func (e *Env) ProgressStreams(cmd *cobra.Command) Streams {
 	localFormat := cmd.Flags().Lookup(FlagFormat)
 	localJSON := localFormat != nil && localFormat != globalFlag(cmd, FlagFormat) && localFormat.Value.String() == "json"
 	s.IsTerminal = s.IsTerminal && !e.JSON(cmd) && !localJSON && !quiet
+
 	return s
 }

@@ -25,6 +25,7 @@ func New(store port.ProfileStore, current string) *Service {
 	if store == nil || current == "" {
 		panic("profile: store and current profile required")
 	}
+
 	return &Service{store: store, current: current}
 }
 
@@ -34,14 +35,17 @@ func (s *Service) List(ctx context.Context) ([]port.ProfileSettings, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]port.ProfileSettings, 0, len(names))
 	for _, n := range names {
 		p, err := s.Info(ctx, n)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, p)
 	}
+
 	return out, nil
 }
 
@@ -50,11 +54,14 @@ func (s *Service) Info(ctx context.Context, name string) (port.ProfileSettings, 
 	if err := ctx.Err(); err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	if name == "" {
 		name = s.current
 	}
+
 	p, err := s.store.Settings(name)
 	p.Current = name == s.current
+
 	return p, err
 }
 
@@ -63,21 +70,26 @@ func (s *Service) Add(ctx context.Context, name, endpoint, backend string) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	endpoint, err := domain.Endpoint(endpoint)
 	if err != nil {
 		return err
 	}
+
 	if backend != "" && backend != string(port.SecretsFile) && backend != string(port.SecretsKeychain) {
 		return errors.New("backend must be file or keychain")
 	}
+
 	p, err := s.store.Settings(name)
 	if err != nil {
 		return err
 	}
+
 	if p.Exists {
 		return port.ErrProfileExists
 	}
-	return s.store.Add(name, endpoint, backend)
+
+	return s.store.Add(ctx, name, endpoint, backend)
 }
 
 // Remove clears both vaults before removing settings. An inaccessible
@@ -87,26 +99,32 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+
 	if !p.Exists {
 		return port.ErrNoProfile
 	}
+
 	vaults, err := s.store.Vaults(name)
 	if err != nil {
 		return err
 	}
+
 	for _, v := range vaults {
 		for _, n := range v.Names() {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+
 			err := v.Delete(ctx, n)
 			if errors.Is(err, port.ErrKeychainUnsupported) && p.Backend != port.SecretsKeychain {
 				break
 			}
+
 			if err != nil {
 				return fmt.Errorf("remove profile secrets: %w", err)
 			}
 		}
 	}
-	return s.store.Remove(name)
+
+	return s.store.Remove(ctx, name)
 }

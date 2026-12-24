@@ -21,6 +21,7 @@ import (
 // defaultLogLines is how many lines mirror service logs prints.
 const defaultLogLines = 50
 
+// newService returns the service command group.
 func newService(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     commandService,
@@ -55,33 +56,43 @@ func newService(env *cliutil.Env) *cobra.Command {
 		&cobra.Group{ID: cliutil.GroupRead, Title: cliutil.TitleRead},
 		&cobra.Group{ID: cliutil.GroupLocal, Title: "Service settings — install starts authorized mirrors; uninstall stops them:"},
 	)
+
 	for _, child := range cmd.Commands() {
 		child.GroupID = cliutil.GroupRead
 		if child.Name() == commandInstall || child.Name() == commandUninstall {
 			child.GroupID = cliutil.GroupLocal
 		}
 	}
+
 	return cmd
 }
 
+// service returns the mirror service for the command.
 func service(cmd *cobra.Command, env *cliutil.Env) (port.MirrorService, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.MirrorService { return s.MirrorService })
 }
 
+// install installs the mirror service.
 func install(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Install(ctx)
 }
+
+// uninstall removes the mirror service.
 func uninstall(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Uninstall(ctx)
 }
+
+// status returns the state of the mirror service.
 func status(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Status(ctx)
 }
 
+// newServiceAction returns a service command named use that runs do and prints the service information.
 func newServiceAction(env *cliutil.Env, use, short string, do func(context.Context, port.MirrorService) (port.ServiceInfo, error)) *cobra.Command {
 	description := `Report whether the user's mirror service is installed and running,
 with its manager, definition and log paths, on standard output. No
 cloud files or service settings are changed.`
+
 	switch use {
 	case commandInstall:
 		description = `Install and start the current user's mirror service. It runs the
@@ -95,6 +106,7 @@ confirmation prompt. Library files, local originals and mirror
 definitions remain. Standard output reports the service state and
 paths; manager notes go to standard error.`
 	}
+
 	return &cobra.Command{
 		Long:         description,
 		Example:      "snctl mirror service " + use,
@@ -107,13 +119,16 @@ paths; manager notes go to standard error.`
 			if err != nil {
 				return err
 			}
+
 			info, err := do(cmd.Context(), s)
 			if err != nil {
 				return fmt.Errorf("mirror service %s: %w", use, err)
 			}
+
 			for _, n := range info.Notes {
 				cliutil.Notef(cmd.ErrOrStderr(), "%s", n)
 			}
+
 			return env.Emit(cmd, serviceAnswer(info))
 		},
 	}
@@ -130,11 +145,13 @@ type serviceView struct {
 	Notes     []string `json:"notes"`
 }
 
+// serviceAnswer returns the output result for the service information.
 func serviceAnswer(i port.ServiceInfo) output.Result {
 	notes := i.Notes
 	if notes == nil {
 		notes = []string{}
 	}
+
 	return output.Fields(serviceView{
 		Manager: i.Manager, Name: i.Name, File: i.File, Installed: i.Installed, Running: i.Running, Log: i.Log, Notes: notes,
 	},
@@ -146,9 +163,13 @@ func serviceAnswer(i port.ServiceInfo) output.Result {
 		output.Field{Key: "log", Value: output.Path(i.Log)})
 }
 
+// newLogs returns the command that prints the service log.
 func newLogs(env *cliutil.Env) *cobra.Command {
-	var lines int
-	var follow bool
+	var (
+		lines  int
+		follow bool
+	)
+
 	cmd := &cobra.Command{
 		Use:     "logs [-n N] [-f]",
 		Short:   "Print the mirror service's log",
@@ -163,34 +184,44 @@ always streams raw lines. Nothing is changed.`,
 			if lines < 1 {
 				return cliutil.Usagef("%s: -n is 1 or more", cmd.CommandPath())
 			}
+
 			s, err := service(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			if !follow {
 				var got []string
+
 				if err = s.Log(cmd.Context(), lines, false, func(l string) { got = append(got, l) }); err != nil {
 					return fmt.Errorf("mirror service logs: %w", err)
 				}
+
 				text := strings.Join(got, "\n")
 				if text != "" {
 					text += "\n"
 				}
+
 				if got == nil {
 					got = []string{}
 				}
+
 				return env.Emit(cmd, output.Result{JSON: struct {
 					Lines []string `json:"lines"`
 				}{got}, Doc: output.Doc{output.Body{Text: text}}})
 			}
+
 			out := cmd.OutOrStdout()
+
 			err = s.Log(cmd.Context(), lines, true, func(l string) { _, _ = io.WriteString(out, l+"\n") }) //nolint:errcheck // a closed pipe ends the next write too
 			if cmd.Context().Err() != nil {
 				return context.Cause(cmd.Context())
 			}
+
 			if err != nil {
 				return fmt.Errorf("mirror service logs: %w", err)
 			}
+
 			return nil
 		},
 	}

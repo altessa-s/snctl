@@ -19,6 +19,7 @@ import (
 	"golang.org/x/term"
 )
 
+// main runs the command line with the process arguments and standard streams and exits with its status.
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Exit))
 }
@@ -32,8 +33,10 @@ func run(args []string, in *os.File, out, errOut io.Writer, exit func(int)) int 
 // runWith is run with the parts of the machine a test replaces.
 func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), s seams) int {
 	sigs := make(chan os.Signal, 2)
+
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
+
 	ctx, stop := cliutil.Interrupt(context.Background(), sigs, errOut, exit)
 	defer stop()
 
@@ -45,17 +48,21 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 	}
 	if f, ok := out.(*os.File); ok && isTerminal(f) {
 		streams.OutTerminal = true
+
 		streams.OutColor = enableColor(f)
 		if w, _, err := term.GetSize(int(f.Fd())); err == nil { //nolint:gosec // a file descriptor fits an int
 			streams.Width = w
 		}
 	}
+
 	if s.streams != nil {
 		s.streams(&streams)
 	}
+
 	factory := func(ctx context.Context, req commands.Request) (commands.Services, func() error, error) {
 		return build(ctx, req, errOut, s)
 	}
+
 	err := commands.Run(ctx, args, streams, factory)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "snctl: %v\n", err) //nolint:errcheck // the exit code still says it
@@ -63,6 +70,7 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 			_, _ = fmt.Fprintln(errOut, "Run 'snctl --help' for usage.") //nolint:errcheck // see above
 		}
 	}
+
 	return commands.ExitCode(err)
 }
 

@@ -10,6 +10,8 @@ import (
 	"github.com/altessa-s/snctl/internal/domain"
 )
 
+// TestWritable pins that Writable accepts files under NOTE/Note, NOTE/MyStyle and DOCUMENT/Document and below
+// other top-level folders, and refuses the top-level folders themselves and other subfolders of NOTE and DOCUMENT.
 func TestWritable(t *testing.T) {
 	for name, want := range map[string]bool{
 		"NOTE/Note/a.note": true, "/NOTE/MyStyle/t.png": true, "DOCUMENT/Document/b.pdf": true, "DOCUMENT/Document/x/y.pdf": true,
@@ -22,6 +24,8 @@ func TestWritable(t *testing.T) {
 	}
 }
 
+// TestUploadSkip pins the skip reason for hidden files and unsupported extensions, and that a zero-size file
+// is reported as empty.
 func TestUploadSkip(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.note": "", "dir/B.PDF": "", "c.epub": "", "d.mark": "", `win\e.pdf`: "",
@@ -33,6 +37,7 @@ func TestUploadSkip(t *testing.T) {
 			t.Errorf("%q: %q, want %q", name, got, want)
 		}
 	}
+
 	if domain.UploadSkip("a.pdf", 0) != "empty file" {
 		t.Fatal("empty file accepted")
 	}

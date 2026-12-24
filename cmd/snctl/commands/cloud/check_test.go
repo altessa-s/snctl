@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestElapsedIsRoundedForReading expects elapsed to print zero as "-", under a millisecond as "<1ms", then ms, tenths of
+// a second, and minutes and seconds.
 func TestElapsedIsRoundedForReading(t *testing.T) {
 	for _, tc := range []struct {
 		d    time.Duration

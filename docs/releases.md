@@ -27,7 +27,7 @@ trixie, install `libcairo2 libfreetype6 libgdk-pixbuf-2.0-0 zlib1g` to run it.
 Windows builds use matching MSYS2 CLANG64 or CLANGARM64 packages and carry their
 runtime DLLs beside the executable. Keep the archive's files together.
 
-snrender-go v1.0.2 requires PDFium for all Cairo builds. Setup fetches the
+snrender-go requires PDFium for all Cairo builds. Setup fetches the
 binding's pinned chromium/8206 SDK using its vendored, checksum-verified
 `fetch-pdfium.py`; callers supply `CGO_CFLAGS` and `CGO_LDFLAGS`.
 Linux full archives ship `libpdfium.so` beside `snctl`, found through a literal
@@ -38,23 +38,23 @@ the packer rejects missing runtime files or notices. macOS Apple archives need
 no PDFium and the local macOS publisher is unchanged. Lite never fetches, links
 or ships PDFium. `.mark` source overlays are described in [rendering](rendering.md).
 
-The current binding embeds no external font bundle. Its Cairo recognition font
-is generated internally and requires no installed font. Full packages include
+The binding embeds no external font bundle; its Cairo recognition font
+is generated internally and needs no installed font. Full packages include
 the licences of both Go bindings and both vendored C libraries. All vendored
-licence/copyright/OFL files are retained; if a later binding adds `fonts/`, its
-OFL notices are required and copied too. Packaging fails for missing required
+licence, copyright and OFL files are included; a `fonts/` directory in a binding
+would require its OFL notices too. Packaging fails for missing required
 licences, empty notices, or a Windows DLL package without licence text; a package
 metadata record alone is insufficient. Windows dependency discovery checks the
 whole DLL closure with `ntldd -R`, and smoke tests run the extracted executable
 with only the Windows system directories on PATH.
 
 Lite uses cgo with `-tags norender` on every platform, matching rmctl. macOS
-retains notebook reading and Keychain through system frameworks. Linux retains
-notebook reading and needs only the system C library. Windows retains notebook
+keeps notebook reading and Keychain through system frameworks. Linux keeps
+notebook reading and needs only the system C library. Windows keeps notebook
 reading with `-linkmode=external -extldflags=-static` and imports only Windows
 system DLLs. Lite needs no graphics libraries or bundled DLLs. Drawing, `render`,
 `open` and annotated notebook mirror output are unavailable. Cloud file commands,
-profiles, file secrets, PDF/EPUB mirrors, backups, cache, tasks and digests remain
+profiles, file secrets, PDF/EPUB mirrors, backups, cache, tasks and digests are
 available. `version --full` reports both `render` and `notes`. A separate
 `CGO_ENABLED=0` source build also omits notebook reading and macOS Keychain.
 
@@ -104,11 +104,11 @@ preview exercises PDFium on Cairo. Linux smoke checks the exact `$ORIGIN` run
 path and resolves PDFium from the extracted directory with loader overrides
 removed. Linux and Windows smoke also hide the bundled PDFium temporarily and
 require the binary to fail to start, proving no system/build-tree copy can
-satisfy the dependency. Lite reads the fixture with `snctl text`.
+satisfy the dependency. Lite reads the notebook with `snctl text`.
 Both builds execute the file-command workflow against a loopback
 fake cloud using synthetic file secrets; no cloud login or Keychain is used.
 `test-windows-tools.sh` exercises DLL discovery, package licences and static
-imports with fixture tools in Bash 5; it runs in Linux CI and does not replace
+imports with stub tools in Bash 5; it runs in Linux CI and does not replace
 native Windows execution. Cross-built archives must be smoked on their target
 machine. CI smoke-tests all eight Linux and Windows archives before publishing.
 The local macOS publisher smoke-tests the extracted full and lite archives for
@@ -120,13 +120,13 @@ other architecture, as rmctl does.
 `scoop-manifest.sh [--lite] VERSION CHECKSUMS` render to stdout without changing
 external repositories. The test renders both variants from a fake release,
 checks Ruby syntax and every formula/manifest hash, and rejects missing hashes
-and licences. It also exercises the local publisher with fixture builds and fake
+and licences. It also exercises the local publisher with stub builds and fake
 signing/notary/GitHub tools: fetched-tag worktree builds, missing tags on origin,
 worktree cleanup after failures, offline current-checkout dry runs, Darwin-only
 checksum replacement, partial upload/dispatch retries and prerelease handling,
 all without network or credentials. An optional checksums argument
-incorporates real locally built archive hashes into that fixture; `RELEASE_TEST_OUTPUT` retains the rendered
-files. Missing full targets in that fixture retain synthetic hashes and are
+incorporates real locally built archive hashes into that fixture; `RELEASE_TEST_OUTPUT` keeps the rendered
+files. Missing full targets keep synthetic hashes and are
 never claimed as built artifacts.
 
 ## Workflow credentials
@@ -150,7 +150,7 @@ timestamp, codesign verification and single notarization submission as rmctl.
 snctl shares rmctl's notarytool profile. If it is missing, create it once on
 the Mac with `xcrun notarytool store-credentials rmctl-notary` and follow its
 prompts. The
-Apple account credentials remain in that keychain profile. Missing signing
+Apple account credentials stay in that keychain profile. Missing signing
 identity or unavailable notary credentials fail a normal run. `--dry-run`
 skips all credential access, signing, notarization, Git fetches and GitHub
 commands, even with inherited credentials; it builds the current checkout
@@ -183,7 +183,7 @@ its ticket online. Windows binaries are unsigned.
    temporary worktree and staging files on success or failure.
 4. The script stages fresh full and lite builds for arm64 and amd64, signs
    every binary with hardened runtime and a secure timestamp, verifies signatures,
-   and notarizes all four in one submission. It packs with the existing licence
+   and notarizes all four in one submission. It packs with the licence
    checks and smoke-tests both extracted native archives before publication.
 5. The script downloads the current `checksums.txt`, preserves every non-macOS
    row, replaces the Darwin archive rows, and uploads all four archives and the
@@ -209,7 +209,7 @@ and an initial manual submission.
 Manual release dispatch validates the version syntax and resolves
 `refs/tags/<tag>` from fetched tags before CI or builds start. All manually
 selected checkouts use that explicit tag ref, so a version-shaped branch cannot
-be released. A tag-push release continues to use its event ref.
+be released. A tag-push release uses its event ref.
 
 
 ### Windows TIFF and LGPL sources

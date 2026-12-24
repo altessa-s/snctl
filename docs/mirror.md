@@ -30,14 +30,13 @@ snctl mirror service install
 `[[mirror]]` table to config.toml, preserving every other line. The local
 directory must exist; the first real pass creates a missing cloud folder.
 The cloud path accepts an optional leading `/`; definitions added by snctl store
-a cleaned path with one leading `/`. Existing tables accept either form. The
+a cleaned path with one leading `/`. Hand-written tables accept either form. The
 path must be under `DOCUMENT/Document` or another
-[writable root](uploads.md), including NOTE/Note and NOTE/MyStyle. The existing
-cloud boundary has no file-type restriction by root; any server refusal stays
+[writable root](uploads.md), including NOTE/Note and NOTE/MyStyle. The
+cloud boundary has no file-type restriction by root; a server refusal stays
 pending and is reported by the upload path. Mirrors sync PDF and EPUB
 originals; `.note` files have the optional drawing path, and `.mark` sidecars
-stay solely in the cloud. The existing upload type rule has no additional
-round-trippable document formats.
+stay solely in the cloud.
 
 Names are 1–64 lower-case letters, digits, underscores or hyphens, starting with
 a letter or digit. `--profile/-P`, or `SNCTL_PROFILE` when supplied at add time,
@@ -69,14 +68,13 @@ operations plan against that re-check view updated with the pass's own changes.
 Before every move or trash, the affected source and destination parents are
 listed afresh (one nonrecursive listing per distinct parent per operation).
 Changes to ID, path, hash, size, modification time or NFC twins refuse that
-operation; the next pass will re-plan. Creates/uploads retain the shared bound.
+operation; the next pass will re-plan. Creates and uploads use the shared snapshot.
 A post-write Unicode twin is reported as a warning: the write stays applied,
 its journal entry is updated, and the pass continues. Like completed-drawing
 warnings, these warnings add no pending work and do not fail an otherwise
 successful pass (exit 0). A failed verification listing or another cause fails
 the pass with a nonzero exit, while retaining the applied write and its journal
-entry. Cancellation
-retains its usual exit status. Separate-copy replacements still check
+entry. Separate-copy replacements still check
 the uploaded copy before recycling the old one and may need extra safety reads.
 If a cloud original changes before trashing, the report names the changed entry
 and explains that the next pass will re-plan; the changed original is retained.
@@ -174,12 +172,11 @@ from the cloud, which does not announce the client's own changes.
 ### Annotations and notebooks
 
 A document's tablet annotations live in a neighboring `.mark` sidecar. The
-preferred match retains the full original name: `Report.pdf.mark` belongs to
+preferred match uses the full original name: `Report.pdf.mark` belongs to
 `Report.pdf`. Stem-only names such as `Report.mark` (used by older exports) are
 also accepted if exactly one PDF/EPUB original has that stem. When both
 `Report.pdf` and `Report.epub` exist, a stem-only sidecar is ambiguous: the pass
-warns and skips it. Full-name sidecars take precedence. Matching follows the
-mirror's existing case and Unicode normalization rules.
+warns and skips it. Full-name sidecars take precedence. Matching uses case folding and Unicode NFC.
 
 The mirror never uploads, deletes or synchronizes sidecars as local files. With
 `--pull-new`, it reads sidecars privately for drawing; without it, sidecar changes
@@ -195,21 +192,17 @@ Recognized `.note` notebooks also produce cleaned Markdown beside that PDF:
 with page/title headings, using the [text cleaning rules](notebooks.md#text).
 Recognition requires nonblank cleaned page recognition; header flags alone and
 typed-only notebooks produce no Markdown. Each notebook revision updates both
-outputs. Removing recognition retains the old Markdown under `.snctl-removed/`.
+outputs. Removing recognition moves the old Markdown under `.snctl-removed/`.
 Renaming or removing a notebook retains its Markdown by the same rules as its
 PDF, including `--no-delete` and the mass-deletion guard. `_annotated/` Markdown
 is never uploaded. Both files are staged before publication, and their durable
-journal intent resumes interrupted publication without rerendering. Older
-journals whose PDFs are already current receive a one-time text-only inspection,
-using a cached body first, without rendering the PDF again. Standard error reports
-how many current notebooks received text. Legacy drawing paths still migrate by
-rendering into the namespaced layout.
+journal intent resumes interrupted publication without rerendering. 
 
 If both staged and published Markdown are missing during recovery, the intent is
 abandoned and the notebook is redrawn. A persistent publication failure (for
 example, a directory at the `.md` target) retains the intent and stages for retry,
 just as a failed PDF publication does. The pass reports the publication error on
-each retry. The original PDF or EPUB continues to sync edits, renames and
+each retry. The original PDF or EPUB still syncs edits, renames and
 deletions in both directions. If the original is deleted or replaced under a new
 cloud ID, its old ID keeps the stages and drawing paths reserved. Recovery
 finishes the staged publication (or restores prior drawings if the stage and
@@ -221,17 +214,9 @@ publish the staged bytes. An existing untracked regular `.md` is retained under
 retirement when a current companion would be removed if recognition disappeared;
 they do not download bodies to decide that condition.
 
-The journal remains version 2. Downgrading to a binary without text support can
-drop the text fields when it rewrites the journal. Returning to this version
-inspects current PDFs again to restore companion tracking; older drawing layouts
-may require a redraw. Existing Markdown is retained before an untracked replacement.
-
 The separate namespaces cannot collide, even for notebooks and PDFs of the same
-stem. Existing pre-release notebook drawings recorded at the old path are
-retained in `.snctl-removed/` after their replacement has been produced. Journal
-version 2 records the namespaced layout; version 1 journals migrate automatically
-when `--pull-new` is enabled. This includes notes in cloud folders named
-`notebooks/` or `documents/`. A failed render or a renderless build leaves the
+stem, including notes in cloud folders named `notebooks/` or `documents/`.
+A failed render or a renderless build leaves the
 previous drawing live and pending for a later pass. Publication first stages the
 completed replacement inside the confined mirror root and journals its intent.
 Distinct old paths are retired after publication; colliding owners and case-only
@@ -253,7 +238,7 @@ both the original and sidecar identities and hashes; changing either redraws
 them. Rename, original removal and sidecar removal retain old drawings under
 `.snctl-removed/`. `_annotated/` is never uploaded. Dry runs report drawing and
 retention actions without downloading or writing them. A build without rendering
-leaves drawings pending with the existing capability error while still mirroring
+leaves drawings pending with a capability error while still mirroring
 originals. EPUB annotation overlays are unsupported: the pass warns and skips
 those drawings while continuing to mirror EPUB originals. Incomplete or
 case-duplicate sidecars skip only the affected drawing with a warning. Ambiguous

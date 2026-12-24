@@ -10,6 +10,8 @@ import (
 	"github.com/altessa-s/snctl/internal/domain"
 )
 
+// TestCleanText pins that CleanText drops soft hyphens and zero-width characters, normalizes CRLF and CR to LF,
+// and leaves combining marks, tabs and trailing spaces untouched.
 func TestCleanText(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"co\u00adpy\u200b\u200c\u200d\u2060\ufeff\r\nтекст\rnext", "copy\nтекст\nnext"},

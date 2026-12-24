@@ -24,21 +24,27 @@ const UpdateEnv = "SNCTL_UPDATE_GOLDEN"
 // rewriting the file instead when $SNCTL_UPDATE_GOLDEN is 1.
 func Golden(t testing.TB, name, got string) {
 	t.Helper()
+
 	path := filepath.Join("testdata", name+".golden")
+
 	if os.Getenv(UpdateEnv) == "1" {
 		if err := os.MkdirAll("testdata", dirMode); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := os.WriteFile(path, []byte(got), fileMode); err != nil {
 			t.Fatal(err)
 		}
+
 		return
 	}
+
 	want, err := os.ReadFile(path) // #nosec G304 -- a golden file of the test
 	if err != nil {
 		t.Fatalf("%v (run with SNCTL_UPDATE_GOLDEN=1 to create it)", err)
 		return
 	}
+
 	if got != string(want) {
 		t.Errorf("%s differs from the golden file:\n--- got\n%s\n--- want\n%s", name, got, want)
 	}

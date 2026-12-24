@@ -59,7 +59,7 @@ type SecretVault interface {
 type ConfigWriter interface {
 	// SetSecretsBackend makes backend the profile's own and returns the
 	// path of the file it wrote.
-	SetSecretsBackend(profile, backend string) (string, error)
+	SetSecretsBackend(ctx context.Context, profile, backend string) (string, error)
 	// SecretsLines are the lines that make backend the profile's own, for a
 	// person to add by hand.
 	SecretsLines(profile, backend string) string

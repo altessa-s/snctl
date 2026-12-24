@@ -23,9 +23,11 @@ func (Files) Info(path string) (port.FileInfo, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return port.FileInfo{}, nil
 	}
+
 	if err != nil {
 		return port.FileInfo{}, err
 	}
+
 	return port.FileInfo{Exists: true, Regular: fi.Mode().IsRegular(), Dir: fi.IsDir(), Size: fi.Size(), Modified: fi.ModTime()}, nil
 }
 
@@ -34,28 +36,36 @@ func (Files) Info(path string) (port.FileInfo, error) {
 // leaves the directory it was given.
 func (Files) Walk(dir string) ([]port.LocalFile, error) {
 	var out []port.LocalFile
+
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+
 		if path == dir {
 			return nil
 		}
+
 		rel, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
+
 		f := port.LocalFile{Rel: filepath.ToSlash(rel), Dir: d.IsDir(), Regular: d.Type().IsRegular()}
 		if f.Regular {
 			info, infoErr := d.Info()
 			if infoErr != nil {
 				return infoErr
 			}
+
 			f.Size = info.Size()
 		}
+
 		out = append(out, f)
+
 		return nil
 	})
+
 	return out, err
 }
 
@@ -67,9 +77,11 @@ func (Files) Hash(path string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
+
 	h := md5.New() // #nosec G401 -- the protocol's content hash, compared for equality only.
 	if _, err = io.Copy(h, f); err != nil {
 		return "", err
 	}
+
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

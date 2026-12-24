@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -76,9 +77,11 @@ func ReadFile(path string) ([]byte, bool, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
+
 	if err != nil {
 		return nil, false, fmt.Errorf("read %s: %w", path, err)
 	}
+
 	return data, true, nil
 }
 
@@ -87,13 +90,14 @@ type fileSecrets struct {
 	Backend string `toml:"backend"`
 }
 
-// fileProfile is a named endpoint and secret backend.
+// fileCache is the [cache] table of the TOML file: the listing TTL, the offline flag and the body budget.
 type fileCache struct {
 	TTL     *string `toml:"ttl"`
 	Offline *bool   `toml:"offline"`
 	Budget  string  `toml:"budget"`
 }
 
+// fileProfile is one [profiles.<name>] table of the TOML file: its cache settings, endpoint and secrets backend.
 type fileProfile struct {
 	Cache    fileCache   `toml:"cache"`
 	Endpoint string      `toml:"endpoint"`
@@ -112,49 +116,64 @@ type File struct {
 // know is an error that names it, and so is a value it cannot use.
 func ParseFile(data []byte) (File, error) {
 	var f File
+
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
+
 	if err := dec.Decode(&f); err != nil {
 		if strict, ok := errors.AsType[*toml.StrictMissingError](err); ok {
 			keys := make([]string, 0, len(strict.Errors))
 			for _, e := range strict.Errors {
 				keys = append(keys, strings.Join(e.Key(), "."))
 			}
+
 			return File{}, fmt.Errorf("%w: unknown keys %s", ErrConfig, strings.Join(keys, ", "))
 		}
+
 		return File{}, fmt.Errorf("%w: %v", ErrConfig, err) //nolint:errorlint // the decoder's message, not a sentinel
 	}
+
 	if err := checkBackend("secrets.backend", f.Secrets.Backend); err != nil {
 		return File{}, err
 	}
+
 	if err := checkCache("cache", f.Cache); err != nil {
 		return File{}, err
 	}
+
 	names := make([]string, 0, len(f.Profiles))
 	for name := range f.Profiles {
 		names = append(names, name)
 	}
+
 	slices.Sort(names)
+
 	for _, name := range names {
 		if !profileName.MatchString(name) {
 			return File{}, fmt.Errorf("%w: profiles.%s: %w", ErrConfig, name, ErrProfile)
 		}
+
 		if err := checkBackend("profiles."+name+".secrets.backend", f.Profiles[name].Secrets.Backend); err != nil {
 			return File{}, err
 		}
+
 		if err := checkCache("profiles."+name+".cache", f.Profiles[name].Cache); err != nil {
 			return File{}, err
 		}
+
 		if _, err := domain.Endpoint(f.Profiles[name].Endpoint); err != nil {
 			return File{}, err
 		}
 	}
+
 	if err := checkMirrors(f.Mirrors); err != nil {
 		return File{}, err
 	}
+
 	return f, nil
 }
 
+// checkBackend accepts an empty value, "file" or "keychain" and names key in the error for anything else.
 func checkBackend(key, value string) error {
 	switch value {
 	case "", BackendFile, BackendKeychain:
@@ -171,14 +190,18 @@ func backendOf(env map[string]string, f File, profile string) (backend, source s
 		if err := checkBackend(EnvSecrets, v); err != nil {
 			return "", "", err
 		}
+
 		return v, SourceEnv, nil
 	}
+
 	if p, ok := f.Profiles[profile]; ok && p.Secrets.Backend != "" {
 		return p.Secrets.Backend, SourceProfile, nil
 	}
+
 	if f.Secrets.Backend != "" {
 		return f.Secrets.Backend, SourceConfig, nil
 	}
+
 	return BackendFile, SourceDefault, nil
 }
 
@@ -207,41 +230,51 @@ func (Writer) SecretsLines(profile, backend string) string {
 // SetSecretsBackend appends the profile's backend to the file, creating it
 // when missing, and checks that the result reads back to that backend
 // before it replaces the file.
-func (w Writer) SetSecretsBackend(profile, backend string) (string, error) {
+func (w Writer) SetSecretsBackend(ctx context.Context, profile, backend string) (string, error) {
 	if !profileName.MatchString(profile) {
 		return "", fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
+
 	if err := checkBackend("backend", backend); err != nil || backend == "" {
 		return "", fmt.Errorf("%w: backend %q", ErrConfig, backend)
 	}
+
 	read := w.Read
 	if read == nil {
 		read = ReadFile
 	}
-	unlock, err := lockFile(w.Path)
+
+	unlock, err := lockFile(ctx, w.Path)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
+
 	data, existed, err := read(w.Path)
 	if err != nil {
 		return "", err
 	}
+
 	current, err := ParseFile(data)
 	if err != nil {
 		return "", err
 	}
+
 	if p, ok := current.Profiles[profile]; ok && p.Secrets.Backend != "" {
 		if p.Secrets.Backend == backend {
 			return w.Path, nil
 		}
+
 		return "", fmt.Errorf("%w: %s says %q", ErrConfigEdit, w.Path, p.Secrets.Backend)
 	}
+
 	next := append(bytes.Clone(data), []byte(separator(data)+w.SecretsLines(profile, backend))...)
+
 	parsed, err := ParseFile(next)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s cannot take the profile's table: %w", ErrConfigEdit, w.Path, err)
 	}
+
 	if got, _, _ := backendOf(nil, parsed, profile); got != backend {
 		return "", fmt.Errorf("%w: %s does not read back the backend", ErrConfigEdit, w.Path)
 	}
@@ -260,31 +293,37 @@ const (
 // processes never edit the configuration at once. The lock is the system's
 // (flock, LockFileEx): it is released when the holder exits, however it
 // exits, so there is no stale lock to judge or take over, and nobody can
-// release another process's lock. The lock file itself stays.
-func lockFile(path string) (func(), error) {
+// release another process's lock. The lock file itself stays. A lock still
+// busy after lockWait is ErrConfigBusy; ctx ending first returns its error.
+func lockFile(ctx context.Context, path string) (func(), error) {
 	lock := path + ".lock"
 	if err := os.MkdirAll(filepath.Dir(lock), dirMode); err != nil {
 		return nil, err
 	}
+
 	f, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, fileMode) // #nosec G304 -- next to the config file snctl owns
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(lockWait) //nolint:forbidigo // a lock's wait is wall time, not the library's clock
-	for {
-		busy, err := flock.TryLock(f)
-		switch {
-		case err != nil:
-			_ = f.Close()
-			return nil, fmt.Errorf("lock %s: %w", lock, err)
-		case !busy:
-			return func() { _ = flock.Unlock(f); _ = f.Close() }, nil
-		case time.Now().After(deadline): //nolint:forbidigo // see above
-			_ = f.Close()
-			return nil, fmt.Errorf("%s: %w", path, ErrConfigBusy)
-		}
-		time.Sleep(lockPoll)
+
+	wait, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+
+	err = flock.Wait(wait, f, lockPoll)
+
+	switch {
+	case err == nil:
+		return func() { _ = flock.Unlock(f); _ = f.Close() }, nil
+	case ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
+		// Only lockWait ran out: another snctl still holds the lock.
+		err = fmt.Errorf("%s: %w", path, ErrConfigBusy)
+	default:
+		err = fmt.Errorf("lock %s: %w", lock, err)
 	}
+
+	_ = f.Close()
+
+	return nil, err
 }
 
 // separator keeps the appended table on lines of its own.
@@ -323,12 +362,15 @@ func replace(path string, was []byte, existed bool, next []byte, meanwhile func(
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
+
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.part")
 	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
+
 	staged := tmp.Name()
 	defer func() { _ = os.Remove(staged) }()
+
 	_, werr := tmp.Write(next)
 	if jerr := errors.Join(tmp.Chmod(fileMode), werr, tmp.Sync(), tmp.Close()); jerr != nil {
 		return fmt.Errorf("write %s: %w", path, jerr)
@@ -339,12 +381,14 @@ func replace(path string, was []byte, existed bool, next []byte, meanwhile func(
 	if err != nil {
 		return err
 	}
+
 	switch {
 	case aside != existed:
 		// Created or deleted since it was read: an empty file is a file.
 		if aside {
 			return errors.Join(restore(prev, path), fmt.Errorf("%s: %w", path, ErrConfigChanged))
 		}
+
 		return fmt.Errorf("%s: %w", path, ErrConfigChanged)
 	case aside:
 		got, err := os.ReadFile(prev) // #nosec G304 -- the config file snctl owns, set aside
@@ -352,9 +396,11 @@ func replace(path string, was []byte, existed bool, next []byte, meanwhile func(
 			return errors.Join(restore(prev, path), fmt.Errorf("%s: %w", path, ErrConfigChanged))
 		}
 	}
+
 	if meanwhile != nil {
 		meanwhile()
 	}
+
 	if err := os.Link(staged, path); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			// Recreated meanwhile: theirs stays, the set-aside original is
@@ -362,16 +408,21 @@ func replace(path string, was []byte, existed bool, next []byte, meanwhile func(
 			if aside {
 				return fmt.Errorf("%s: %w; the version snctl read is kept at %s", path, ErrConfigChanged, prev)
 			}
+
 			return fmt.Errorf("%s: %w", path, ErrConfigChanged)
 		}
+
 		if !aside {
 			return fmt.Errorf("install %s: %w", path, err)
 		}
+
 		return errors.Join(fmt.Errorf("install %s: %w", path, err), restore(prev, path))
 	}
+
 	if aside {
 		_ = os.Remove(prev)
 	}
+
 	return nil
 }
 
@@ -382,6 +433,7 @@ func setAside(path string) (prev string, aside bool, err error) {
 	const tries = 8
 	for range tries {
 		prev = fmt.Sprintf("%s.%s.prev", path, rand.Text())
+
 		err = renameNoReplace(path, prev)
 		switch {
 		case err == nil:
@@ -392,6 +444,7 @@ func setAside(path string) (prev string, aside bool, err error) {
 			return "", false, fmt.Errorf("set %s aside: %w", path, err)
 		}
 	}
+
 	return "", false, fmt.Errorf("set %s aside: %w", path, fs.ErrExist)
 }
 
@@ -402,8 +455,11 @@ func restore(prev, path string) error {
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%s was recreated meanwhile; the version snctl set aside is kept at %s", path, prev)
 		}
+
 		return fmt.Errorf("put %s back: %w", path, err)
 	}
+
 	_ = os.Remove(prev)
+
 	return nil
 }

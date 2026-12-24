@@ -6,5 +6,6 @@
 
 package cache
 
-// Unix can unlink open bodies without disturbing readers.
+// openBodyError reports whether err means that a body could not be removed because it is open.
+// It is always false here, since Unix can unlink an open file without disturbing its readers.
 func openBodyError(error) bool { return false }

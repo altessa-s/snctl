@@ -11,6 +11,7 @@ import "github.com/spf13/cobra"
 func initBuiltinHelp(root *cobra.Command) {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
+
 	for _, cmd := range root.Commands() {
 		switch cmd.Name() {
 		case "help":

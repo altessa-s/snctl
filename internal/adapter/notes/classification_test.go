@@ -14,11 +14,15 @@ import (
 	snnote "github.com/altessa-s/snnote-go"
 )
 
+// TestNotebookParseErrorClasses pins that garbage input is both ErrNotebook and ErrNotebookContent, and that
+// notebookParseError makes only the content statuses and the parse work budget limit ErrNotebookContent, while the
+// out-of-memory, invalid-argument and model-copy limit failures stay plain ErrNotebook.
 func TestNotebookParseErrorClasses(t *testing.T) {
 	_, err := (Reader{}).Parse([]byte("garbage"))
 	if !errors.Is(err, snnote.ErrUnsupportedFormat) || !errors.Is(err, port.ErrNotebookContent) || !errors.Is(err, port.ErrNotebook) {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		cause   error
 		content bool

@@ -21,9 +21,13 @@ import (
 	"github.com/altessa-s/snctl/internal/port"
 )
 
+// watch returns the command that follows cloud changes and optionally runs a program for them.
 func watch(env *cliutil.Env) *cobra.Command {
-	var program string
-	var shell bool
+	var (
+		program string
+		shell   bool
+	)
+
 	o := execOptions{grace: execGrace}
 	cmd := &cobra.Command{Use: "watch [-- args...]", Short: "Follow announcements and optionally run a program", GroupID: cliutil.GroupRead,
 		Long: `Follow the selected account's change announcements until interrupted.
@@ -38,26 +42,34 @@ program you supply can make its own changes.`,
 			if len(args) > 0 && (program == "" || cmd.ArgsLenAtDash() != 0) {
 				return cliutil.Usagef("program arguments must follow --exec PROGRAM --")
 			}
+
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateWatch(cmd, program, shell, o); err != nil {
 				return err
 			}
+
 			svc, err := env.Services(cmd)
 			if err != nil {
 				return err
 			}
+
 			if svc.Feed == nil {
 				return cliutil.ErrNoService
 			}
+
 			var receive func(port.Change)
+
 			if program != "" {
 				d := watchDispatcher(cmd, env, svc.Files, program, shell, args, o)
+
 				receive = d.add
+
 				go d.work(cmd.Context())
 				defer func() { d.close(); <-d.done }()
 			}
+
 			return watchStream(cmd, env, svc.Feed, receive)
 		}}
 	cmd.Flags().StringVar(&program, "exec", "", "program to run with each batch as JSON on stdin")
@@ -67,22 +79,28 @@ program you supply can make its own changes.`,
 	cmd.Flags().DurationVar(&o.repeatWindow, "repeat-window", DefaultRepeatWindow, "suppress identical execution announcements for this long; 0 disables")
 	cmd.Flags().StringVar(&o.only, "only", "", "keep only file or folder events")
 	cmd.Flags().StringVar(&o.under, "under", "", "keep events at or below this cloud folder")
+
 	return cmd
 }
 
+// validateWatch checks the watch flags that depend on the program and shell options.
 func validateWatch(cmd *cobra.Command, program string, shell bool, o execOptions) error {
 	if o.debounce < 0 || o.timeout <= 0 {
 		return cliutil.Usagef("--debounce must not be negative and --exec-timeout must be positive")
 	}
+
 	if o.repeatWindow < 0 {
 		return cliutil.Usagef("--repeat-window must not be negative")
 	}
+
 	if o.only != "" && o.only != onlyFile && o.only != onlyFolder {
 		return cliutil.Usagef("--only must be file or folder")
 	}
+
 	if o.under != "" && !strings.HasPrefix(o.under, "/") {
 		return cliutil.Usagef("--under must be an absolute cloud path")
 	}
+
 	if program == "" {
 		flags := []string{"only", "under", "debounce", "exec-timeout", "repeat-window"}
 		for _, flag := range flags {
@@ -90,53 +108,66 @@ func validateWatch(cmd *cobra.Command, program string, shell bool, o execOptions
 				return cliutil.Usagef("execution options require --exec")
 			}
 		}
+
 		if shell {
 			return cliutil.Usagef("--shell requires --exec")
 		}
 	}
+
 	return nil
 }
 
+// watchDispatcher returns the dispatcher that runs program for batches of changes.
 func watchDispatcher(cmd *cobra.Command, env *cliutil.Env, files port.Files, program string, shell bool, args []string, o execOptions) *dispatcher {
 	o.argv = append([]string{program}, args...)
 	if shell {
 		o.argv = append([]string{"sh", "-c", program}, args...)
 	}
+
 	o.under = path.Clean(o.under)
 	if o.under == "." {
 		o.under = ""
 	}
+
 	o.profile = env.EffectiveProfile(cmd)
+
 	now := env.Streams.Now
 	if now == nil {
 		now = clock.Real().Now
 	}
+
 	return newDispatcher(o, execRunner{}, func(ctx context.Context) (map[string]port.Entry, error) {
 		if files == nil {
 			return nil, cliutil.ErrNoService
 		}
+
 		list := files.List
 		if fresh, ok := files.(port.FileListing); ok {
 			list = fresh.ListFresh
 		}
+
 		entries, err := list(ctx, "/", true)
 		if err != nil {
 			return nil, err
 		}
+
 		byID := make(map[string]port.Entry, len(entries))
 		for _, e := range entries {
 			byID[e.ID] = e
 		}
+
 		return byID, nil
 	}, &lockedWriter{w: env.Streams.Err}, now)
 }
 
+// watchStream reads changes from feed and passes each one to receive until the feed ends.
 func watchStream(cmd *cobra.Command, env *cliutil.Env, feed port.Feed, receive func(port.Change)) error {
 	stream := env.Stream(cmd, []output.Column{{Title: "type"}, {Title: "kind"}, {Title: "id"}, {Title: columnPath}})
 	for event, err := range feed.Watch(cmd.Context()) {
 		if errors.Is(err, context.Canceled) {
 			return cmd.Context().Err()
 		}
+
 		if err != nil {
 			return err
 		}
@@ -144,20 +175,25 @@ func watchStream(cmd *cobra.Command, env *cliutil.Env, feed port.Feed, receive f
 		if receive != nil {
 			receive(event)
 		}
+
 		if env.JSON(cmd) {
 			if err = json.MarshalWrite(env.Streams.Out, event); err != nil {
 				return err
 			}
+
 			if _, err = io.WriteString(env.Streams.Out, "\n"); err != nil {
 				return err
 			}
+
 			continue
 		}
+
 		row := output.Row{JSON: event, Cells: []output.Cell{output.Text(event.Type), output.Text(event.Kind),
 			output.Text(event.ID), output.Path(event.Path)}}
 		if err = stream.Row(row); err != nil {
 			return err
 		}
 	}
+
 	return errors.Join(cmd.Context().Err(), stream.End(nil))
 }

@@ -30,11 +30,13 @@ type Cloud struct {
 	Data         string
 }
 
+// call records the named call in Calls and returns Failure, but only when FailAt is empty or equals name.
 func (f *Cloud) call(name string) error {
 	f.Calls = append(f.Calls, name)
 	if f.FailAt == "" || f.FailAt == name {
 		return f.Failure
 	}
+
 	return nil
 }
 
@@ -75,14 +77,17 @@ func (f *Cloud) Stat(_ context.Context, name string) (port.Entry, error) {
 	if err := f.call("stat"); err != nil {
 		return port.Entry{}, err
 	}
+
 	if f.StatFunc != nil {
 		return f.StatFunc(name)
 	}
+
 	for _, e := range f.Entries {
 		if e.Path == name {
 			return e, nil
 		}
 	}
+
 	return port.Entry{}, port.ErrNotFound
 }
 
@@ -91,6 +96,7 @@ func (f *Cloud) Download(_ context.Context, _ port.Entry, p port.Progress) (stri
 	if p != nil {
 		p(1, 1)
 	}
+
 	return "download", f.call("download")
 }
 
@@ -99,6 +105,7 @@ func (f *Cloud) Upload(_ context.Context, _, name string, p port.Progress) (port
 	if p != nil {
 		p(1, 1)
 	}
+
 	return port.Entry{ID: "10", Name: "sample.txt", Path: name}, f.call("upload")
 }
 
@@ -119,6 +126,7 @@ func (f *Cloud) Trash(context.Context) ([]port.Entry, error) {
 	if f.Recycled != nil {
 		entries = f.Recycled
 	}
+
 	return entries, f.call("trash")
 }
 
@@ -135,11 +143,13 @@ func (f *Cloud) Restore(_ context.Context, id string) error {
 	if err := f.call("restore"); err != nil {
 		return err
 	}
+
 	for _, e := range f.Recycled {
 		if e.ID == id {
 			f.Entries = append(f.Entries, e)
 		}
 	}
+
 	return nil
 }
 
@@ -149,7 +159,9 @@ func (f *Cloud) Stage(r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	f.Data = string(b)
+
 	return "staged", f.call("stage")
 }
 
@@ -166,6 +178,7 @@ func (f *Cloud) Save(_, destination, _ string, w io.Writer) error {
 	if destination == "-" {
 		_, _ = io.WriteString(w, "synthetic bytes")
 	}
+
 	return f.call("save")
 }
 
@@ -241,6 +254,7 @@ func (f *Cloud) Watch(context.Context) iter.Seq2[port.Change, error] {
 			yield(port.Change{}, err)
 			return
 		}
+
 		for _, c := range f.Changes {
 			if !yield(c, nil) {
 				return
@@ -259,5 +273,6 @@ func (f *Cloud) Run(_ context.Context, _ bool, emit func(port.CheckStep) error) 
 			return err
 		}
 	}
+
 	return f.call("check")
 }

@@ -21,7 +21,7 @@ snctl connects to the official Supernote Cloud and Ratta private clouds through
 
 ## Install
 
-The first public release is v1.0.0. Releases provide full and lite builds for macOS, Linux and Windows, each for
+Releases provide full and lite builds for macOS, Linux and Windows, each for
 amd64 and arm64. Both install the `snctl` command; choose one.
 
 With Homebrew on macOS or Linux:
@@ -302,13 +302,13 @@ one measured step per line; JSON emits one result object per step.
 
 See also [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
-One rule, as in rmctl: every command that changes the cloud — creating,
+Every command that changes the cloud (creating,
 uploading, moving, renaming, recycling, restoring, deleting, emptying the
-recycle bin, task and digest changes, handwriting upload — asks on a terminal
+recycle bin, task and digest changes, handwriting upload) asks on a terminal
 and requires `--yes` in a pipe. A bulk change shows its plan before the
 question. `--dry-run` sends nothing and needs no answer. Reading and local
 output (`get`, `mget`, `render`) never ask: downloads atomically replace local
-files without a prompt, as rmctl does, and `mget --delete` removes only files
+files without a prompt, and `mget --delete` removes only files
 it recorded, behind its own guard. `login`, `logout` and `check --write` are
 their own authorization. Saved mirror definitions authorize later passes;
 ad-hoc mirror runs ask before changing files.
@@ -359,7 +359,7 @@ page geometry, templates, layers and content counts; `--raw` adds ordered
 header/footer metadata. Atelier `.spd` drawings render to one PNG, PDF or SVG;
 `note` reports their canvas dimensions, layers and tile counts. Painted bounds
 are the default; `--drawing-page canvas` uses the saved viewport, whose centre
-semantics are inferred from one real sample. See the [drawing caveats](docs/rendering.md#atelier-drawings).
+semantics are inferred from one sample. See the [drawing caveats](docs/rendering.md#atelier-drawings).
 
 Page numbers are the notebook's own numbers listed by `note`: sequential from 1
 for `.note`, with gaps where damaged pages were skipped, and source-document
@@ -407,7 +407,7 @@ snspd-go for Atelier drawings and snrender-go for rendering.
 ## Acknowledgements
 
 Brandon Philips’s supernote-typescript project contributed a test notebook.
-The [fixture notes](testdata/notebooks/README.md) document its origin and licence.
+The [fixture notes](testdata/notebooks/README.md) give its origin and licence.
 
 ## Documentation
 

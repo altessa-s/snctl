@@ -48,14 +48,17 @@ func timing(opts port.MirrorRunOptions) (poll, debounce, rescan time.Duration) {
 	if poll <= 0 {
 		poll = DefaultPoll
 	}
+
 	if debounce < 0 {
 		debounce = 0
 	} else if debounce == 0 {
 		debounce = DefaultDebounce
 	}
+
 	if rescan <= 0 {
 		rescan = DefaultRescan
 	}
+
 	return poll, debounce, rescan
 }
 
@@ -73,23 +76,30 @@ func timing(opts port.MirrorRunOptions) (poll, debounce, rescan time.Duration) {
 // doubles up to five minutes; a step that fails waits for the next pass.
 func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.MirrorRunOptions, on func(port.MirrorPass)) error {
 	var err error
+
 	spec, err = Check(spec)
 	if err != nil {
 		return err
 	}
+
 	if on == nil {
 		on = func(port.MirrorPass) {}
 	}
+
 	root, ok := e.waitLock(ctx, spec, opts, on)
 	if !ok {
 		return nil
 	}
+
 	defer func() { _ = root.Close() }()
+
 	poll, debounce, rescan := timing(opts)
 	ctx, cancel := context.WithCancel(ctx)
+
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
+
 	wake := make(chan struct{}, 1)
 	trigger := func() {
 		select {
@@ -97,38 +107,57 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 		default:
 		}
 	}
-	var watched atomic.Bool
+
+	var (
+		watched atomic.Bool
+		notes   watchNotes
+	)
+
 	wg.Go(func() { e.listen(ctx, trigger) })
-	wg.Go(func() { e.watchDir(ctx, spec.Dir, rescan, &watched, trigger) })
+	wg.Go(func() { e.watchDir(ctx, spec.Dir, rescan, &watched, &notes, trigger) })
 	// The directory as it is before the first pass: looked at here, not by
 	// the polling goroutine once it gets to run, a change made right after
 	// that pass would already be part of what the polling compares with,
 	// and go unseen until the next rescan.
 	seen := e.look(spec.Dir)
+
 	wg.Go(func() { e.poll(ctx, spec.Dir, seen, poll, rescan, &watched, trigger) })
+
 	backoff := time.Duration(0)
+
 	for {
 		p := e.pass(ctx, spec, opts, root)
 		if ctx.Err() != nil {
 			return nil
 		}
+
+		if note, ok := notes.take(); ok {
+			p.Actions = append(p.Actions, note)
+		}
+
 		on(p)
+
 		if p.Err != nil && !errors.Is(p.Err, errSteps) {
 			backoff = min(max(backoff*backoffGrowth, firstBackoff), maxBackoff)
 			if e.timer.Sleep(ctx, backoff) != nil {
 				return nil
 			}
+
 			continue
 		}
+
 		backoff = 0
+
 		if writing(p) {
 			// A file still being written when the pass looked makes no change
 			// once it is done: another pass takes it once it has settled.
 			if e.timer.Sleep(ctx, settle) != nil {
 				return nil
 			}
+
 			continue
 		}
+
 		if !e.settle(ctx, wake, debounce) {
 			return nil
 		}
@@ -148,20 +177,24 @@ func (e *Engine) settle(ctx context.Context, wake <-chan struct{}, debounce time
 		return false
 	case <-wake:
 	}
+
 	first := e.timer.Now()
 	for {
 		remaining := maxQuiet - e.timer.Now().Sub(first)
 		if remaining <= 0 {
 			return true
 		}
+
 		if e.timer.Sleep(ctx, min(debounce, remaining)) != nil {
 			return false
 		}
+
 		select {
 		case <-wake:
 		default:
 			return true
 		}
+
 		if e.timer.Now().Sub(first) >= maxQuiet {
 			return true
 		}
@@ -172,12 +205,15 @@ func (e *Engine) settle(ctx context.Context, wake <-chan struct{}, debounce time
 // while the directory is not there or another process holds it.
 func (e *Engine) waitLock(ctx context.Context, spec port.MirrorSpec, opts port.MirrorRunOptions, on func(port.MirrorPass)) (port.MirrorDirectory, bool) {
 	backoff := time.Duration(0)
+
 	for {
 		root, err := e.disk.OpenMirror(ctx, spec.Dir)
 		if err == nil {
 			return root, true
 		}
+
 		on(e.failed(e.started(spec, opts), err))
+
 		backoff = min(max(backoff*backoffGrowth, firstBackoff), maxBackoff)
 		if e.timer.Sleep(ctx, backoff) != nil {
 			return nil, false
@@ -189,30 +225,39 @@ func (e *Engine) waitLock(ctx context.Context, spec port.MirrorSpec, opts port.M
 // the socket after the first: what happened while it was down is unknown.
 func (e *Engine) listen(ctx context.Context, trigger func()) {
 	seen := map[port.Change]time.Time{}
+
 	for ctx.Err() == nil {
 		for ev, err := range e.feed.Watch(ctx) {
 			if err != nil {
 				break
 			}
+
 			now := e.timer.Now()
+
 			if ev.Type == "connected" {
 				trigger()
 				continue
 			}
+
 			if ev.Type != "files" {
 				continue
 			}
+
 			if at, ok := seen[ev]; ok && now.Sub(at) < repeatWindow {
 				continue
 			}
+
 			for prior, at := range seen {
 				if now.Sub(at) >= repeatWindow {
 					delete(seen, prior)
 				}
 			}
+
 			seen[ev] = now
+
 			trigger()
 		}
+
 		if e.timer.Sleep(ctx, firstBackoff) != nil {
 			return
 		}
@@ -223,19 +268,84 @@ func (e *Engine) listen(ctx context.Context, trigger func()) {
 // below the directory, watched says while it watches. A watcher that
 // cannot start, or stops, calls trigger, since it may have missed changes,
 // and is tried again every rescan interval; meanwhile poll looks at the
-// directory.
-func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration, watched *atomic.Bool, trigger func()) {
+// directory. Its failures go to notes, which keeps the first and each new
+// reason, not every retry that fails the same way.
+func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration, watched *atomic.Bool, notes *watchNotes, trigger func()) {
 	for {
-		_ = e.dirs.Watch(ctx, dir, pruned, func() { watched.Store(true) }, trigger) //nolint:errcheck // polling stands in
+		err := e.dirs.Watch(ctx, dir, pruned, func() {
+			watched.Store(true)
+			notes.recovered()
+		}, trigger)
+
 		watched.Store(false)
+
 		if ctx.Err() != nil {
 			return
 		}
+
+		if err != nil {
+			notes.failed(err)
+		}
+
 		trigger()
+
 		if e.timer.Sleep(ctx, rescan) != nil {
 			return
 		}
 	}
+}
+
+// watchNotes carries the file watcher's failures from its goroutine to the
+// watch loop, which reports them with the next pass.
+type watchNotes struct {
+	// mu guards the fields below.
+	mu sync.Mutex
+	// last is the message of the failure reported last; a retry failing
+	// with the same message is not reported again.
+	last string
+	// pending is the warning the next pass reports, when ready is set.
+	pending port.MirrorAction
+	// ready is set while pending has not been reported yet.
+	ready bool
+}
+
+// failed records err unless it says what the failure reported last said.
+func (n *watchNotes) failed(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if err.Error() == n.last {
+		return
+	}
+
+	// The reason goes in Detail: a warning is not a failed action.
+	n.last = err.Error()
+	n.pending = port.MirrorAction{Kind: port.MirrorWarning,
+		Detail: "the file watcher stopped (" + n.last + "); looking at the directory every poll interval instead"}
+	n.ready = true
+}
+
+// recovered forgets the failure reported last once the watcher runs again, so the same failure after a recovery is
+// reported anew.
+func (n *watchNotes) recovered() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.last = ""
+}
+
+// take returns the warning waiting to be reported, once.
+func (n *watchNotes) take() (port.MirrorAction, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	if !n.ready {
+		return port.MirrorAction{}, false
+	}
+
+	n.ready = false
+
+	return n.pending, true
 }
 
 // poll calls trigger when a look at the clock comes much later than due
@@ -248,18 +358,24 @@ func (e *Engine) poll(ctx context.Context, dir, last string, interval, rescan ti
 	// sleeps.
 	tick := e.timer.Now().Round(0)
 	full := tick
+
 	for e.timer.Sleep(ctx, interval) == nil {
 		now := e.timer.Now().Round(0)
 		if now.Sub(tick) > interval+jumpSlack || now.Sub(full) >= rescan {
 			full = now
+
 			trigger()
 		}
+
 		tick = now
+
 		if watched.Load() {
 			continue
 		}
+
 		if sig := e.look(dir); sig != last {
 			last = sig
+
 			trigger()
 		}
 	}
@@ -272,5 +388,6 @@ func (e *Engine) look(dir string) string {
 	if err != nil {
 		return "unreadable: " + err.Error()
 	}
+
 	return signature(l)
 }

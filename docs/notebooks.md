@@ -3,9 +3,9 @@
 Back to the [README](../README.md).
 
 `text`, `highlights` and `note` read local files or canonical cloud paths through
-snnote-go v1.0.1. Atelier `.spd` inspection uses snspd-go v1.0.2. They do not edit notebooks.
+snnote-go. Atelier `.spd` inspection uses snspd-go. They do not edit notebooks.
 Local files need no cloud login.
-The native parser requires cgo and a C23 compiler; a portable build retains the
+The native parser requires cgo and a C23 compiler; a portable build keeps the
 commands and returns status 5 explaining the missing capability.
 
 Notebook reading and drawing use the same input rule: an existing regular `.note`,
@@ -51,19 +51,18 @@ rules and never falls back to a cloud sidecar for a local document.
 
 `text Paper.pdf` prints the annotation text with `Paper.pdf` as the document
 and `Paper.pdf.mark` noted as its source; JSON uses `name` and optional `mark`
-fields. Text exports retain this attribution. `note` reports the document name
+fields. Text exports keep this attribution. `note` reports the document name
 and mark too. These commands read typed boxes and stored recognition from the
-mark; they do not extract EPUB source text. `highlights` retains its existing
-EPUB warning and null passage text. Notebook completion offers documents with
+mark; they do not extract EPUB source text. `highlights` warns for EPUBs and reports null passage text. Notebook completion offers documents with
 unambiguous full-name marks, including NFC-equivalent cloud sidecars.
-No OCR or new recognition is performed. `--page` accepts repeated or
+No OCR is performed. `--page` accepts repeated or
 comma-separated stored page numbers. Missing pages are errors, and duplicates
 do not repeat a page.
 
 `--format text` prints page labels when several pages are selected. Markdown
 adds page headings and title headings. Supernote titles are generally bitmap
 regions without text labels: these appear as `Title` headings rather than
-invented recognized words. JSON retains page geometry, text-box strings,
+invented recognized words. JSON carries page geometry, text-box strings,
 recognition text, title locations and notebook inspection fields.
 
 `-o`/`--output FILE` saves the text instead of printing it. Unless `--format`
@@ -95,7 +94,7 @@ to LF and remove U+00AD (soft hyphen), U+200B (zero width space), U+200C
 U+FEFF (BOM/zero width no-break space). Other characters and spacing are
 preserved. snnote-go's parsed data and the notebook bytes are never changed.
 `text --raw` requires JSON and preserves stored strings and line endings;
-`note --raw` continues to expose stored metadata and uncleaned text.
+`note --raw` exposes stored metadata and uncleaned text.
 
 `find --text WORDS [path]` searches recognized handwriting and typed text boxes
 in `.note` and `.mark` files. It splits the cleaned query at whitespace and
@@ -103,15 +102,14 @@ requires every word as a substring somewhere in the notebook, ignoring case.
 Words may be on different pages; results report the stored numbers of every
 page containing at least one query word. There is no phrase, regex or word-boundary
 syntax. Table output shows FLAGS, path and comma-separated pages. Plain output
-retains path, comma-separated pages and recognition, without a flags field.
+has path, comma-separated pages and recognition, without a flags field.
 A matched full-name sidecar is reported as its document, with sidecar metadata, unless `--marks` is selected.
 The path may name a single PDF/EPUB document as well as a mark or folder;
 a single document resolves its annotations. If its `.mark` is absent,
 `find --text WORDS <document>` exits **1** with `<document> has no annotations`.
 JSON is an array of `{"entry":{...},"pages":[...]}`. Missing or unreadable bodies
-fail the search rather than silently losing matches. Like rmctl, text search
-reads bodies through the cache; snctl's explicitly chosen all-words matching
-also supports recognition text and cleaning.
+fail the search rather than silently losing matches. Text search
+reads bodies through the cache.
 
 ## Recognition marks
 
@@ -121,35 +119,34 @@ flags alone do not qualify. A whitespace-only or invisible-only recognition
 string is unrecognized. The cloud listing has no recognition information.
 
 `ls`, `tree`, `stat` and name-based `find` look up content MD5 in a private
-per-profile index without downloading. JSON retains `"recognition": true|false|null`;
+per-profile index without downloading. JSON carries `"recognition": true|false|null`;
 non-notebooks use null. Human tables and trees use FLAGS: `R` recognized
 handwriting, `H` highlights/annotations. Letters use that order; empty cells are
 `-`. Unknown recognition and known false both omit `R`, with the distinction
 preserved in JSON and the table `stat` recognition field. FLAGS precedes the name
-in human tables and trees. Plain output retains its existing fields and tree
-indentation without flags; `--recognition` appends its existing recognition
+in human tables and trees. Plain output has no flags; `--recognition` appends the recognition
 field to plain `ls`, name-based `find` and `tree`. Scripts use `--json` for
 flags. `--recognition` discovers unknown notebooks.
 A nonempty human listing prints `Flags: R recognized handwriting, H highlights`
 on stderr above the answer; plain/JSON and empty results omit the legend.
 JSON adds `"flags":["recognition"]` or `["highlights"]` (both in that order
-when applicable), and `[]` for none. Existing JSON fields retain their types.
+when applicable), and `[]` for none.
 
 Full-name sidecars fold into their document: `Paper.pdf.mark` belongs to
 `Paper.pdf`, `Book.epub.mark` to `Book.epub`, in the exact same folder and spelling.
 The document's JSON gains `mark` with the sidecar's path, ID, name, hash, size and
 modified time, all from the listing; no body is fetched. A missing document leaves
-its orphan `.mark` visible. Legacy stem-only `.mark` files remain separate, as do
+its orphan `.mark` visible. Legacy stem-only `.mark` files stay separate, as do
 ambiguous duplicate paths. `--marks` on `ls`, `tree`, `find` or `dupes` shows raw
-sidecars. `stat DOCUMENT` reports its sidecar; `stat SIDECAR` remains direct.
+sidecars. `stat DOCUMENT` reports its sidecar; `stat SIDECAR` reports the sidecar itself.
 The recycle bin has no original folders and cannot establish sibling pairs, so
-`trash ls` retains its raw entries. Downloads, cache, backup and mirror records
+`trash ls` lists raw entries. Downloads, cache, backup and mirror records
 keep both physical files. Local `find --text` follows the same folding rule.
 
 `ls --recognition`, `tree --recognition` and `find NAME --recognition` inspect
 only unknown `.note` bodies in their selected results. Discovery plans the
 unique unknown bodies against the cache budget before any download, then uses
-the usual verified cache and progress policy. `--offline` requires retained
+the verified cache and progress policy. `--offline` requires retained
 bodies; `--no-cache` discovers marks for that answer without reading or writing
 the index or body cache. Successful notebook reads and drawing fill the index,
 as do get, `sync --files` (including previously cached bodies), mirror and
@@ -173,23 +170,21 @@ snctl highlights paper.mark --json
 ```
 
 Pass a PDF or EPUB document to resolve its full-name `.mark` automatically,
-or pass the `.mark` directly as before. Without a sidecar the command fails
+or pass the `.mark` directly. Without a sidecar the command fails
 with `<document> has no annotations`. Completion offers documents with marks
 and raw `.mark` files, using cached remote listings only.
-Only `.mark` notebooks carry document highlights. snrender-go v1.0.2 extracts
+Only `.mark` notebooks carry document highlights. snrender-go extracts
 passage text from the sibling source PDF using document rectangles and stored
 page numbers, in the PDF engine's reading order. It performs no OCR. Local
 `Report.pdf.mark` uses `Report.pdf`; legacy `Report.mark` uses `Report.pdf` only
-when there is no same-stem EPUB. `Report.epub.mark` has no PDF source. These are
-the same pairing rules as render and mirror. Cloud reads use the canonical
+when there is no same-stem EPUB. `Report.epub.mark` has no PDF source. Render and mirror use the same pairing rules. Cloud reads use the canonical
 sidecar path and the ordinary verified download cache: `--offline` requires
 retained `.mark` and PDF bodies (prepare them with `sync DOCUMENT/Document --files`);
 `--no-cache` bypasses that cache. Local inputs
-never need a login or contact the cloud.
+need no login and do not contact the cloud.
 
 Text appears in text/plain, table, Markdown and JSON answers (`--format` or
-`--json`). JSON adds `"text": string|null` to each highlight, retaining the
-existing fields. An empty extracted string is successful; null means unavailable.
+`--json`). JSON has `"text": string|null` on each highlight. An empty extracted string is successful; null means unavailable.
 Text/plain and table escape backslashes, tabs and line breaks as `\\`, `\t`,
 `\n` and `\r`, keeping each passage on one `text:` line. Markdown puts the same
 escaped text in an indented literal block, so passage markup cannot become headings
@@ -203,7 +198,7 @@ configured cache body budget if smaller. Oversized PDFs also warn and leave text
 null; local reads stop after the limit plus one byte, and cloud sizes are checked
 before download.
 `--page` extracts only selected highlights, including pages without ink sheets.
-The PDF is fetched once. snrender-go v1.0.2 reparses it once per highlight and
+The PDF is fetched once. snrender-go reparses it once per highlight and
 returns one string for a rectangle union; it has no reusable document or batch
 API that preserves separate passages. Extraction is sequential with one call per
 selected highlight, so many highlights on a large PDF can be slow. Use `--page`
@@ -211,17 +206,16 @@ to limit that work.
 PDFKit/PDFium may differ in ligatures and multi-column reading order; text is
 cleaned by the renderer. Comments remain separate user annotations.
 
-`text` and `find --text` continue to use typed boxes and recognition, which have
-never included highlight comments or passages in their text stream. `text`
-notebook JSON metadata also exposes the additive nullable highlight `text` field;
-neither command loads a source PDF for it.
+`text` and `find --text` use typed boxes and recognition only; highlight comments
+and passages are not in their text stream. `text` notebook JSON metadata also
+exposes the nullable highlight `text` field; neither command loads a source PDF for it.
 
 Every highlight preserves its raw color code, optional comment, stored page
 number, screen rectangles in page pixels and document rectangles in the source document's coordinate space.
-Unknown color codes are preserved rather than guessed. The `.mark` bytes
+Unknown color codes are preserved as stored. The `.mark` bytes
 themselves carry no quoted passage text. Markdown
-uses page headings and labeled geometry. JSON preserves missing comments and
-rectangles as null where the original format does. Obsidian output is outside this phase.
+uses page headings and labeled geometry. JSON reports missing comments and
+rectangles as null.
 
 ## Inspection
 
@@ -238,8 +232,7 @@ notebook structure fail with status 1; out-of-range page requests fail with 2.
 For `.spd`, `note` reports kind `drawing`, canvas width/height (unknown values
 are `-`, or null in JSON), layers with stored IDs/names and per-layer tile counts,
 and total tiles. JSON adds a `drawing` object with `width`, `height`,
-`format_version`, `layers` and `tiles`; notebook fields retain their existing
-types. `--raw` does not add SQLite config or tile bytes. `text`, `highlights` and
+`format_version`, `layers` and `tiles`; notebook fields are unchanged. `--raw` does not add SQLite config or tile bytes. `text`, `highlights` and
 notebook page selectors do not apply to drawings.
 See [Rendering](rendering.md) for drawing, temporary previews and native limits.
 
